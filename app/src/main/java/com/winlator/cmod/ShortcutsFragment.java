@@ -51,6 +51,8 @@ import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.games.ScanGamesController;
 import com.winlator.cmod.games.TreeUriResolver;
 import com.winlator.cmod.ui.library.LibraryCallbacks;
+import com.winlator.cmod.vpn.core.VpnFeature;
+import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
 import com.winlator.cmod.ui.library.LibraryComposeBinding;
 import com.winlator.cmod.ui.library.LibraryComposeController;
 import com.winlator.cmod.ui.library.LibraryComposeHost;
@@ -336,6 +338,12 @@ public class ShortcutsFragment extends Fragment {
             removeAllItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         }
 
+        if (VpnFeature.ENABLED) {
+            MenuItem roomsItem = menu.add(0, VpnRoomsEntry.MENU_ID, 5, "Rooms");
+            roomsItem.setIcon(R.drawable.vpn_ic_rooms);
+            roomsItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        }
+
         MainActivity activity = (MainActivity) requireActivity();
         SubMenu moreMenu = menu.addSubMenu(0, MENU_MORE, 5, "More");
         MenuItem moreItem = moreMenu.getItem();
@@ -367,6 +375,10 @@ public class ShortcutsFragment extends Fragment {
         }
         if (item.getItemId() == MENU_SCAN_GAMES) {
             launchScanGames();
+            return true;
+        }
+        if (item.getItemId() == VpnRoomsEntry.MENU_ID) {
+            VpnRoomsEntry.show(requireContext());
             return true;
         }
         MainActivity activity = (MainActivity) requireActivity();
