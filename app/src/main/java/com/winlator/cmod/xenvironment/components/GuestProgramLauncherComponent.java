@@ -5,6 +5,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Process;
 import android.util.Log;
 
@@ -36,14 +39,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.InetAddress;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-
 public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private String guestExecutable;
     private static int pid = -1;
@@ -259,6 +259,28 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         }
         return baseValue + ":" + overrideValue;
     }
+    // The active network can be a VPN that exposes no DNS servers, so fall back to
+    // any other non-VPN network before using the hardcoded default.
+    private static String resolvePrimaryDns(ConnectivityManager connectivityManager) {
+        String dns = firstDnsServer(connectivityManager, connectivityManager.getActiveNetwork());
+        if (dns != null) return dns;
+
+        for (Network network : connectivityManager.getAllNetworks()) {
+            NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(network);
+            if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+            dns = firstDnsServer(connectivityManager, network);
+            if (dns != null) return dns;
+        }
+        return "8.8.4.4";
+    }
+
+    private static String firstDnsServer(ConnectivityManager connectivityManager, Network network) {
+        if (network == null) return null;
+        LinkProperties properties = connectivityManager.getLinkProperties(network);
+        if (properties == null || properties.getDnsServers().isEmpty()) return null;
+        return properties.getDnsServers().get(0).getHostAddress();
+    }
+
     private static String appendFirstExistingPreload(String ldPreload, File[] candidates) {
         for (File candidate : candidates) {
             if (candidate.exists()) {
@@ -379,13 +401,8 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
         execEnvVars.put("ANDROID_SYSVSHM_SERVER", rootDir.getPath() + UnixSocketConfig.SYSVSHM_SERVER_PATH);
 
-        String primaryDNS = "8.8.4.4";
         ConnectivityManager connectivityManager = (ConnectivityManager) context.getSystemService(Service.CONNECTIVITY_SERVICE);
-        if (connectivityManager.getActiveNetwork() != null) {
-            ArrayList<InetAddress> dnsServers = new ArrayList<>(connectivityManager.getLinkProperties(connectivityManager.getActiveNetwork()).getDnsServers());
-            primaryDNS = dnsServers.get(0).toString().substring(1);
-        }
-        execEnvVars.put("ANDROID_RESOLV_DNS", primaryDNS);
+        execEnvVars.put("ANDROID_RESOLV_DNS", resolvePrimaryDns(connectivityManager));
         execEnvVars.put("WINE_NEW_NDIS", "1");
 
         String ld_preload = "";
