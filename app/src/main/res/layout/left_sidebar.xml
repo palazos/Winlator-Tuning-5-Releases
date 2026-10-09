@@ -112,6 +112,25 @@
                 app:tint="@color/ingame_sidebar_icon_tint" />
         </com.winlator.cmod.ui.SidebarNavItemView>
 
+        <!-- VPN rooms: only shown while a room is active. -->
+        <com.winlator.cmod.ui.SidebarNavItemView
+            android:id="@+id/BTItemRooms"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone"
+            android:background="@drawable/sidebar_nav_icon_bg">
+            <ImageView
+                android:layout_width="25dp"
+                android:layout_height="25dp"
+                android:duplicateParentState="true"
+                android:src="@drawable/vpn_ic_rooms"
+                app:tint="@color/ingame_sidebar_icon_tint" />
+        </com.winlator.cmod.ui.SidebarNavItemView>
+
         <com.winlator.cmod.ui.SidebarNavItemView
             android:id="@+id/BTItemPause"
             android:layout_width="48dp"
