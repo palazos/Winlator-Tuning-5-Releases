@@ -92,6 +92,7 @@ import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
 import com.winlator.cmod.midi.MidiHandler;
 import com.winlator.cmod.midi.MidiManager;
+import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
 import com.winlator.cmod.widget.FrameRating;
 import com.winlator.cmod.widget.SeekBar;
 import com.winlator.cmod.widget.WinlatorHUD;
@@ -941,7 +942,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
 
             preloaderDialog.closeOnUiThread();
-            runOnUiThread(() -> AppUtils.restartApplication(getApplicationContext()));
+            runOnUiThread(() -> AppUtils.restartApplication(getApplicationContext(), 0, !VpnRoomsEntry.keepsProcessAlive()));
         });
     }
 
