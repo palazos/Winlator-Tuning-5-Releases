@@ -17,10 +17,12 @@ import android.widget.TextView;
 
 import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.core.widget.CompoundButtonCompat;
+import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.MainActivity;
 import com.winlator.cmod.R;
+import com.winlator.cmod.ShortcutsFragment;
 
 public final class OrientationOverflowView extends AppCompatImageButton {
     private final MainActivity activity;
@@ -102,10 +104,41 @@ public final class OrientationOverflowView extends AppCompatImageButton {
                 }
         ));
 
+        Fragment current = activity.getSupportFragmentManager()
+                .findFragmentById(R.id.FLFragmentContainer);
+        if (current instanceof ShortcutsFragment && ((ShortcutsFragment) current).hasShortcuts()) {
+            ShortcutsFragment library = (ShortcutsFragment) current;
+            content.addView(createBaseRow(getContext().getString(R.string.scan_games), v -> {
+                popup.dismiss();
+                library.launchScanGames();
+            }));
+            content.addView(createBaseRow(getContext().getString(R.string.remove_all_shortcuts), v -> {
+                popup.dismiss();
+                library.confirmRemoveAllShortcuts();
+            }));
+        }
+
         popup.showAsDropDown(this, -(dp(310) - getWidth()), 0);
     }
 
     private View createRow(String label, boolean checked, boolean radio, OnClickListener click) {
+        LinearLayout row = createBaseRow(label, click);
+
+        CompoundButton button = radio ? new RadioButton(getContext()) : new CheckBox(getContext());
+        button.setChecked(checked);
+        button.setClickable(false);
+        button.setFocusable(false);
+        int[][] states = new int[][] {
+                new int[] { android.R.attr.state_checked },
+                new int[] { }
+        };
+        CompoundButtonCompat.setButtonTintList(button,
+                new ColorStateList(states, new int[] { primary, onSurfaceVariant }));
+        row.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return row;
+    }
+
+    private LinearLayout createBaseRow(String label, OnClickListener click) {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -125,18 +158,6 @@ public final class OrientationOverflowView extends AppCompatImageButton {
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         text.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(text, new LinearLayout.LayoutParams(0, dp(56), 1f));
-
-        CompoundButton button = radio ? new RadioButton(getContext()) : new CheckBox(getContext());
-        button.setChecked(checked);
-        button.setClickable(false);
-        button.setFocusable(false);
-        int[][] states = new int[][] {
-                new int[] { android.R.attr.state_checked },
-                new int[] { }
-        };
-        CompoundButtonCompat.setButtonTintList(button,
-                new ColorStateList(states, new int[] { primary, onSurfaceVariant }));
-        row.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
         row.setOnClickListener(click);
         return row;
     }

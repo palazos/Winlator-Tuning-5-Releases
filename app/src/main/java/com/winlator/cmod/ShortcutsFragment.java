@@ -99,8 +99,6 @@ public class ShortcutsFragment extends Fragment {
     private static final int MENU_HORIZONTAL_MODE = 7;
     private static final int MENU_GROUP_LOCK = 8;
     private static final int MENU_GROUP_ORIENTATION_MODE = 9;
-    private static final int MENU_SCAN_GAMES = 10;
-    private static final int MENU_REMOVE_ALL_SHORTCUTS = 11;
     private static final String STEAMGRID_BASE_URL = "https://www.steamgriddb.com/api/v2/";
     private static String STEAMGRID_API_KEY = "0324c52513634547a7b32d6d323635d0";
     private static final ExecutorService DYNAMIC_SHORTCUT_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -325,19 +323,8 @@ public class ShortcutsFragment extends Fragment {
         addItem.setIcon(R.drawable.ui_ic_add);
         addItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
-        // Scan games / Remove all shortcuts only make sense once the library already
-        // has shortcuts; when it's empty those actions are offered via the empty-state
-        // cards instead, so keep the toolbar uncluttered until then.
-        if (!allShortcuts.isEmpty()) {
-            MenuItem scanItem = menu.add(0, MENU_SCAN_GAMES, 3, getString(R.string.scan_games));
-            scanItem.setIcon(R.drawable.ui_ic_storage);
-            scanItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-
-            MenuItem removeAllItem = menu.add(0, MENU_REMOVE_ALL_SHORTCUTS, 4, getString(R.string.remove_all_shortcuts));
-            removeAllItem.setIcon(R.drawable.ui_ic_delete);
-            removeAllItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        }
-
+        // Scan games / Remove all live in the "More" popup: with every action in the
+        // bar the portrait toolbar overflows and pushes the search icon out of view.
         if (VpnFeature.ENABLED) {
             MenuItem roomsItem = menu.add(0, VpnRoomsEntry.MENU_ID, 5, "Rooms");
             roomsItem.setIcon(R.drawable.vpn_ic_rooms);
@@ -373,10 +360,6 @@ public class ShortcutsFragment extends Fragment {
             openFileManager();
             return true;
         }
-        if (item.getItemId() == MENU_SCAN_GAMES) {
-            launchScanGames();
-            return true;
-        }
         if (item.getItemId() == VpnRoomsEntry.MENU_ID) {
             VpnRoomsEntry.show(requireContext());
             return true;
@@ -392,10 +375,6 @@ public class ShortcutsFragment extends Fragment {
         }
         if (item.getItemId() == MENU_HORIZONTAL_MODE) {
             activity.toggleHorizontalMode();
-            return true;
-        }
-        if (item.getItemId() == MENU_REMOVE_ALL_SHORTCUTS) {
-            confirmRemoveAllShortcuts();
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -414,7 +393,11 @@ public class ShortcutsFragment extends Fragment {
      * Opens the system folder picker (SAF) that kicks off the "Scan games"
      * flow directly from Library, same as at the start of this feature.
      */
-    private void launchScanGames() {
+    public boolean hasShortcuts() {
+        return !allShortcuts.isEmpty();
+    }
+
+    public void launchScanGames() {
         Uri lastUri = null;
         if (preferences != null) {
             String stored = preferences.getString("games_root_uri", null);
@@ -425,7 +408,7 @@ public class ShortcutsFragment extends Fragment {
         gameFolderPickerLauncher.launch(lastUri);
     }
 
-    private void confirmRemoveAllShortcuts() {
+    public void confirmRemoveAllShortcuts() {
         Context context = getContext();
         if (context == null || manager == null) return;
 
