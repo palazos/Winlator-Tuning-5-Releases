@@ -18,3 +18,7 @@ app/src/main/assets/audio/alsa-oboe.tzst
 app/src/main/assets/audio/alsa-oboe.version
 app/src/main/assets/imagefs.tar.zst*
 app/src/main/assets/proton-*.tar.zst*
+
+# VPN broker secrets (kept out of the repo)
+app/src/main/assets/vpn/vpn_broker.properties
+app/src/main/assets/vpn/vpn_broker_ca.crt
