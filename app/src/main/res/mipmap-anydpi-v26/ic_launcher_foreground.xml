@@ -5,4 +5,9 @@
         android:height="66dp"
         android:gravity="center"
         android:drawable="@drawable/winlator_launcher_full" />
+    <item
+        android:width="66dp"
+        android:height="66dp"
+        android:gravity="center"
+        android:drawable="@drawable/ic_launcher_plus" />
 </layer-list>

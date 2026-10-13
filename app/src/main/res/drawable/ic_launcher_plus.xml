@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same 66dp box as the logo layer, so the icon keeps its original size and logo position. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="66dp"
+    android:height="66dp"
+    android:viewportWidth="66"
+    android:viewportHeight="66">
+    <path
+        android:fillColor="#15171C"
+        android:pathData="M38,42.6 L56,42.6 L56,51.4 L38,51.4 Z M42.6,38 L51.4,38 L51.4,56 L42.6,56 Z" />
+    <path
+        android:fillColor="#2ECC40"
+        android:pathData="M40,44.2 L54,44.2 L54,49.8 L40,49.8 Z M44.2,40 L49.8,40 L49.8,54 L44.2,54 Z" />
+</vector>

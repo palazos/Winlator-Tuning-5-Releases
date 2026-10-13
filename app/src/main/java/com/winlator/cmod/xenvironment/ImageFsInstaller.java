@@ -132,6 +132,7 @@ public abstract class ImageFsInstaller {
             });
 
             if (success) {
+                ImageFsPathFix.apply(activity, rootDir);
                 installWineFromAssets(dialog, activity);
                 installDriversFromAssets(dialog, activity);
                 imageFs.createImgVersionFile(LATEST_VERSION);
@@ -182,6 +183,7 @@ public abstract class ImageFsInstaller {
                     });
 
             if (success) {
+                ImageFsPathFix.apply(activity, rootDir);
                 installWineFromAssets(null, activity);
                 if (listener != null) activity.runOnUiThread(() -> listener.onProgress(88));
                 installDriversFromAssets(null, activity);
