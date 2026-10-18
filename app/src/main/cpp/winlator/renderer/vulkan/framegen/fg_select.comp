@@ -1,0 +1,66 @@
+#version 450
+// Per-pixel vector selection at the finest pyramid level. Each pixel tests the
+// smoothly interpolated block vector, the four surrounding block vectors and
+// zero, and keeps the one that matches best. Motion edges then follow image
+// edges instead of the 8x8 block grid, and static overlays (HUD, text) keep
+// a zero vector over a moving background.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D prevTex;
+layout(binding = 1) uniform sampler2D curTex;
+layout(binding = 2) uniform sampler2D field;
+layout(binding = 3, rgba16f) uniform writeonly image2D outImg;
+
+layout(push_constant) uniform PC {
+    ivec2 lvlSize;
+    float lambda;   // cost per pixel of deviation from the smooth vector
+    float zeroBias; // extra cost for the zero vector
+    vec4  pad;
+} pc;
+
+const float kBlock = 8.0;
+
+float pixelCost(vec2 pos, vec2 v) {
+    vec2 inv = 1.0 / vec2(pc.lvlSize);
+    vec2 a = pos - 0.5 * v;
+    vec2 b = pos + 0.5 * v;
+    float s = 0.0;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            vec2 o = vec2(float(i), float(j));
+            s += abs(textureLod(prevTex, (a + o) * inv, 0.0).r -
+                     textureLod(curTex,  (b + o) * inv, 0.0).r);
+        }
+    }
+    return s * (1.0 / 9.0);
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(gid, pc.lvlSize))) return;
+    vec2 pos = vec2(gid) + 0.5;
+
+    ivec2 fs = textureSize(field, 0);
+    vec2 bp = pos / kBlock - 0.5;
+    ivec2 i0 = ivec2(floor(bp));
+    vec2 fr = bp - vec2(i0);
+    vec2 v00 = texelFetch(field, clamp(i0,               ivec2(0), fs - 1), 0).rg;
+    vec2 v10 = texelFetch(field, clamp(i0 + ivec2(1, 0), ivec2(0), fs - 1), 0).rg;
+    vec2 v01 = texelFetch(field, clamp(i0 + ivec2(0, 1), ivec2(0), fs - 1), 0).rg;
+    vec2 v11 = texelFetch(field, clamp(i0 + ivec2(1, 1), ivec2(0), fs - 1), 0).rg;
+    vec2 smoothV = mix(mix(v00, v10, fr.x), mix(v01, v11, fr.x), fr.y);
+
+    vec2  bestV = smoothV;
+    float bestCost = pixelCost(pos, smoothV);
+    float bestScore = bestCost;
+
+    vec2 cands[5] = vec2[5](v00, v10, v01, v11, vec2(0.0));
+    for (int i = 0; i < 5; ++i) {
+        vec2 v = cands[i];
+        float c = pixelCost(pos, v);
+        float s = c + pc.lambda * length(v - smoothV) + (i == 4 ? pc.zeroBias : 0.0);
+        if (s < bestScore) { bestScore = s; bestCost = c; bestV = v; }
+    }
+
+    imageStore(outImg, gid, vec4(bestV, bestCost, 1.0));
+}

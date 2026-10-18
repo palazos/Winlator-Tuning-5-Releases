@@ -1,12 +1,13 @@
 #version 450
-// Box-filtered downsample used to build the motion-estimation pyramid.
+// Box-filtered downsample to luma for the motion-estimation pyramid.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D srcTex;
 layout(binding = 3, rgba8) uniform writeonly image2D dstImg;
 
 layout(push_constant) uniform PC {
-    float ratio; // source texels per destination texel
+    float ratio;     // source texels per destination texel
+    int   fromColor; // 1: source is the RGB scene, 0: source is already luma
 } pc;
 
 void main() {
@@ -22,6 +23,8 @@ void main() {
            + textureLod(srcTex, uv + vec2( o.x, -o.y), 0.0).rgb
            + textureLod(srcTex, uv + vec2(-o.x,  o.y), 0.0).rgb
            + textureLod(srcTex, uv + vec2( o.x,  o.y), 0.0).rgb;
+    c *= 0.25;
 
-    imageStore(dstImg, gid, vec4(c * 0.25, 1.0));
+    float y = pc.fromColor != 0 ? dot(c, vec3(0.299, 0.587, 0.114)) : c.r;
+    imageStore(dstImg, gid, vec4(y, y, y, 1.0));
 }

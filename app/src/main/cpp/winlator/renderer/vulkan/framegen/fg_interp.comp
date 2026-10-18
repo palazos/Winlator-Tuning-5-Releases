@@ -1,47 +1,76 @@
 #version 450
-// Builds an intermediate frame at phase t (0 = previous, 1 = current) by
-// warping both source frames along the symmetric flow and blending them.
+// Intermediate frame at phase t from the per-pixel vector field.
+// Where the two warped samples agree they are blended; where they do not
+// (occlusion, wrong vector) a single warped sample is used, because blending
+// two misaligned images is what reads as a double image.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D prevTex;
 layout(binding = 1) uniform sampler2D curTex;
-layout(binding = 2) uniform sampler2D flowTex;
+layout(binding = 2) uniform sampler2D vecTex;  // finest-level pixels: (v, cost)
 layout(binding = 3, rgba8) uniform writeonly image2D outImg;
+layout(binding = 4) uniform sampler2D scdTex;
 
 layout(push_constant) uniform PC {
     vec2  outSize;
-    vec2  flowSize;
+    vec2  fieldSize;
     float t;
-    float occLo;   // match cost where the warp starts to be distrusted
-    float occHi;   // match cost where it is fully replaced by the fallback
-    float diffLo;  // warped-sample disagreement where distrust starts
+    float confLo;
+    float confHi;
+    float pad;
 } pc;
+
+bool inside(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))); }
+
+vec4 fetchVec(vec2 fpos) {
+    ivec2 p = clamp(ivec2(floor(fpos)), ivec2(0), ivec2(pc.fieldSize) - 1);
+    return texelFetch(vecTex, p, 0);
+}
 
 void main() {
     ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(gid, ivec2(pc.outSize)))) return;
 
     vec2 uv = (vec2(gid) + 0.5) / pc.outSize;
+    vec3 hold = pc.t < 0.5 ? textureLod(prevTex, uv, 0.0).rgb
+                           : textureLod(curTex, uv, 0.0).rgb;
 
-    // The flow lives at t = 0.5; move the lookup to where the target pixel
-    // was at that time (one fixed-point step is enough for smooth motion).
-    vec4 f0 = textureLod(flowTex, uv, 0.0);
-    vec2 shift = (pc.t - 0.5) * f0.rg / pc.flowSize;
-    vec4 fl = textureLod(flowTex, uv - shift, 0.0);
-    vec2 fuv = fl.rg / pc.flowSize;
+    if (texelFetch(scdTex, ivec2(0), 0).b > 0.5) {
+        imageStore(outImg, gid, vec4(hold, 1.0));
+        return;
+    }
 
-    vec3 p = textureLod(prevTex, uv - pc.t * fuv, 0.0).rgb;
-    vec3 c = textureLod(curTex,  uv + (1.0 - pc.t) * fuv, 0.0).rgb;
+    // The field is sampled at the middle frame; step once along the vector to
+    // land on the right trajectory for other phases.
+    vec2 fpos = uv * pc.fieldSize;
+    vec4 f = fetchVec(fpos);
+    if (abs(pc.t - 0.5) > 0.01) f = fetchVec(fpos - (pc.t - 0.5) * f.rg);
 
-    float diff = (abs(p.r - c.r) + abs(p.g - c.g) + abs(p.b - c.b)) * (1.0 / 3.0);
-    float occ = max(smoothstep(pc.occLo, pc.occHi, fl.b),
-                    smoothstep(pc.diffLo, pc.diffLo * 3.0, diff));
+    vec2 vuv = f.rg / pc.fieldSize;
+    vec2 pUv = uv - pc.t * vuv;
+    vec2 cUv = uv + (1.0 - pc.t) * vuv;
+    bool pIn = inside(pUv);
+    bool cIn = inside(cUv);
+    // Content entering or leaving the screen exists in one frame only.
+    if (!pIn && !cIn) {
+        imageStore(outImg, gid, vec4(hold, 1.0));
+        return;
+    }
+    if (!pIn) {
+        imageStore(outImg, gid, vec4(textureLod(curTex, cUv, 0.0).rgb, 1.0));
+        return;
+    }
+    if (!cIn) {
+        imageStore(outImg, gid, vec4(textureLod(prevTex, pUv, 0.0).rgb, 1.0));
+        return;
+    }
 
-    // Where the flow is unreliable (occlusions, scene cuts) fall back to the
-    // temporally nearest source frame instead of a ghosted blend.
-    vec3 nearest = pc.t < 0.5 ? textureLod(prevTex, uv, 0.0).rgb
-                              : textureLod(curTex,  uv, 0.0).rgb;
-    vec3 warped = mix(p, c, pc.t);
-
-    imageStore(outImg, gid, vec4(mix(warped, nearest, occ), 1.0));
+    vec3 p = textureLod(prevTex, pUv, 0.0).rgb;
+    vec3 c = textureLod(curTex,  cUv, 0.0).rgb;
+    vec3 d = abs(p - c);
+    float diff = (d.r + d.g + d.b) * (1.0 / 3.0);
+    float conf = 1.0 - smoothstep(pc.confLo, pc.confHi, f.b);
+    float agree = 1.0 - smoothstep(pc.confLo, pc.confHi * 1.5, diff);
+    vec3 near = pc.t <= 0.5 ? p : c;
+    imageStore(outImg, gid, vec4(mix(near, mix(p, c, pc.t), conf * agree), 1.0));
 }

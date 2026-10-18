@@ -132,7 +132,7 @@ add_custom_command(
 
 # Frame generation compute shaders (isolated under vulkan/framegen).
 set(FG_SHADER_HEADERS "")
-foreach(FG_SHADER down flow filter interp)
+foreach(FG_SHADER down me select interp scd copy)
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fg_${FG_SHADER}_comp.h
         COMMAND glslangValidator -V --vn fg_${FG_SHADER}_comp_code
