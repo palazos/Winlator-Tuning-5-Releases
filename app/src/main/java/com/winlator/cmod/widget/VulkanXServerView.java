@@ -77,6 +77,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private FrameRating classicHudRef = null;
     private volatile int fpsWindowId = -1;
     private volatile int fpsLimit = 0;
+    private volatile int frameGenSourceCap = 0;
 
     private static volatile boolean nativeLibLoaded = false;
 
@@ -664,12 +665,26 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
 
     // Caller must hold {@code lock} and have a valid native handle.
     private void applyFrameGen() {
+        updateFrameGenSourceCap();
         nativeSetFrameGen(nativeHandle, pendingFrameGen, pendingFrameGenMode,
-            pendingFrameGenQuality, pendingFrameGenLatency, displayRefreshRate());
+            pendingFrameGenQuality, pendingFrameGenLatency, frameGenTargetRate());
+    }
+
+    // Performance fills up to the FPS cap; the display refresh is the ceiling either way.
+    private float frameGenTargetRate() {
+        float hz = displayRefreshRate();
+        int cap = fpsLimit;
+        return pendingFrameGenMode == 1 && cap > 0 ? Math.min(cap, hz) : hz;
+    }
+
+    private void updateFrameGenSourceCap() {
+        frameGenSourceCap = pendingFrameGen && pendingFrameGenMode == 0
+            ? Math.round(displayRefreshRate() / 2f) : 0;
     }
 
     /**
-     * @param mode    0..2 fixed 2x..4x, 3 adaptive to the display refresh rate
+     * @param mode    0 power saver (game capped at half the refresh, then doubled),
+     *                1 performance (generates only the frames missing up to the FPS cap)
      * @param quality 0 performance, 1 balanced, 2 quality (motion estimation resolution)
      * @param latency 0 low latency, 1 balanced, 2 smooth
      */
@@ -678,6 +693,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         pendingFrameGenMode = mode;
         pendingFrameGenQuality = quality;
         pendingFrameGenLatency = latency;
+        updateFrameGenSourceCap();
         synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
     }
 
@@ -735,9 +751,14 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         else if (fr instanceof FrameRating) classicHudRef = (FrameRating) fr;
     }
     public int getFpsLimit() {
-        return fpsLimit;
+        int cap = frameGenSourceCap;
+        if (cap <= 0) return fpsLimit;
+        return fpsLimit > 0 ? Math.min(fpsLimit, cap) : cap;
     }
-    public void setFpsLimit(int limit) { this.fpsLimit = Math.max(0, Math.min(1000, limit)); }
+    public void setFpsLimit(int limit) {
+        this.fpsLimit = Math.max(0, Math.min(1000, limit));
+        if (pendingFrameGen) synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
+    }
     public void setPipMode(boolean pip) { inPipMode = pip; }
     public int getSurfaceWidth() { return surfaceWidth; }
     public int getSurfaceHeight() { return surfaceHeight; }

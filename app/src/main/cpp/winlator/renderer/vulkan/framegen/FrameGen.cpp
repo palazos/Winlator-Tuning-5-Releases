@@ -28,6 +28,7 @@ constexpr int      kMaxLevels   = 6;
 constexpr int      kMaxGen      = 3;
 constexpr uint32_t kMinLevelDim = 24;  // coarsest pyramid level is at least this large
 constexpr uint32_t kBlock       = 8;   // motion block size in pixels of each level
+constexpr int      kPlanFill    = 100; // plan id: fill the display refresh from any source rate
 
 // Minimum share of the screen a window must cover to count as "the game".
 constexpr float kContentAreaShare = 0.10f;
@@ -155,6 +156,9 @@ struct FrameGenState {
     double intervalMs = 0.0;
     int    intervalSamples = 0;
     int    kApplied = -1, kVotes = 0;
+    int    lastPlan = -1;
+    double fillCredit = 0.0;  // fractional generated frames owed to reach the target
+    int    fillMaxGen = 1;    // most frames one interval can insert at the current ratio
     double gpuMsEma = 0.0;
     bool   overloaded = false;
     uint32_t newFrameCount = 0;
@@ -206,7 +210,7 @@ struct FrameGenState {
     bool presentCompose(VulkanRendererContext* c, VkDescriptorSet ds, const FrameBuild& fb,
                         bool withCursorUpload, VkSemaphore extraWait = VK_NULL_HANDLE);
     void recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, int slot, int prev, int cur,
-                       int k, bool needPrevPyr);
+                       const float* phases, int k, bool needPrevPyr);
     void buildPyramid(VulkanRendererContext* c, VkCommandBuffer cb, int slot);
     void dispatch(VulkanRendererContext* c, VkCommandBuffer cb, VkPipeline pipe, VkDescriptorSet ds,
                   const void* pc, uint32_t pcSize, uint32_t w, uint32_t h);
@@ -214,7 +218,7 @@ struct FrameGenState {
                     VkPipelineStageFlags dst, VkAccessFlags srcA, VkAccessFlags dstA);
     void waitFence(VulkanRendererContext* c, VkFence fence);
     void collectGpuTime(VulkanRendererContext* c, int slot);
-    int  decideK(double intervalNow);
+    int  planPhases(double intervalNow, float* phases, bool& fill);
     int  pickSlot() const {
         for (int i = 0; i < kRing; ++i) if (i != prevSlot && i != curSlot) return i;
         return 0;
@@ -223,6 +227,18 @@ struct FrameGenState {
         auto now = Clock::now();
         if (t <= now) return;
         std::this_thread::sleep_until(std::min(t, now + std::chrono::milliseconds(60)));
+    }
+    // Window textures alias the game's buffers, which it reuses soon after the
+    // next present; pacing must not hold off sampling a newer frame. Returns false
+    // once one has arrived.
+    bool paceUntil(Clock::time_point t) {
+        const auto limit = Clock::now() + std::chrono::milliseconds(60);
+        for (;;) {
+            if (contentSerial.load(std::memory_order_relaxed) != lastSerial) return false;
+            const auto now = Clock::now();
+            if (now >= t || now >= limit) return true;
+            std::this_thread::sleep_until(std::min(t, now + std::chrono::milliseconds(1)));
+        }
     }
     void publishStats(bool force, int state);
 };
@@ -770,6 +786,8 @@ bool FrameGenState::activate(VulkanRendererContext* c) {
     intervalSamples = 0;
     kApplied = -1;
     kVotes = 0;
+    lastPlan = -1;
+    fillCredit = 0.0;
     gpuMsEma = 0.0;
     overloaded = false;
     newFrameCount = 0;
@@ -839,7 +857,7 @@ void FrameGenState::buildPyramid(VulkanRendererContext* c, VkCommandBuffer cb, i
 }
 
 void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, int slot, int prev,
-                                  int cur, int k, bool needPrevPyr) {
+                                  int cur, const float* phases, int k, bool needPrevPyr) {
     auto& vk = c->vk_;
     VkCommandBufferBeginInfo bi{};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -913,7 +931,7 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         ipc.outSize[1] = (float)H;
         ipc.fieldSize[0] = (float)lw[0];
         ipc.fieldSize[1] = (float)lh[0];
-        ipc.t = (float)(j + 1) / (float)(k + 1);
+        ipc.t = phases[j];
         ipc.confLo = 0.04f;
         ipc.confHi = 0.12f;
         dispatch(c, cb, pipeInterp, dsInterp[prev][cur][j], &ipc, sizeof(ipc), W, H);
@@ -1143,20 +1161,21 @@ bool FrameGenState::presentCompose(VulkanRendererContext* c, VkDescriptorSet ds,
 // Pacing policy
 // ---------------------------------------------------------------------------
 
-int FrameGenState::decideK(double intervalNow) {
+// Fills phases (0,1) of the generated frames to insert before this real frame.
+// Mode 0 (power saver) doubles a source capped at half the refresh by the Java side.
+// Mode 1 (performance) keeps every real frame and only inserts the ones the source
+// misses to reach the target (the FPS cap): 45 -> 60 adds one midpoint frame every
+// third interval, so most of what is shown is still real.
+int FrameGenState::planPhases(double intervalNow, float* phases, bool& fill) {
     const double src = 1000.0 / std::max(1.0, intervalNow);
-    const double hz = std::max(24.0f, targetHz.load());
+    const double hz = std::max(10.0f, targetHz.load());
+    const double ratio = hz / src;
     const int m = mode.load();
+    fill = false;
 
-    int want;
-    if (m >= 3) {
-        want = std::clamp((int)std::floor(hz / src + 0.25) - 1, 0, kMaxGen);
-    } else {
-        want = std::clamp(m + 1, 1, kMaxGen);
-        // The display cannot show more frames than its refresh rate; presenting
-        // them anyway would only build up a queue and add latency.
-        while (want > 0 && src * (want + 1) > hz * 1.08) --want;
-    }
+    int want = 0;
+    if (m == 0 && ratio >= 2.0 / 1.08) want = 1;
+    else if (ratio > 1.03) want = kPlanFill;
 
     // Switching the multiplier is visible as a hitch, so require a stable vote.
     if (kApplied < 0) {
@@ -1167,17 +1186,37 @@ int FrameGenState::decideK(double intervalNow) {
         kVotes = 0;
     }
 
-    int k = kApplied;
-    if (k > 0) {
-        if (overloaded) {
-            if (gpuMsEma < 0.45 * intervalNow) overloaded = false;
-        } else if (gpuMsEma > 0.6 * intervalNow) {
-            overloaded = true;
-        }
-        // While paused, run one frame in a while to learn whether the GPU recovered.
-        if (overloaded && (newFrameCount % 24) != 0) k = 0;
+    const int plan = kApplied;
+    if (plan != lastPlan) {
+        lastPlan = plan;
+        fillCredit = 0.0;
     }
-    return k;
+    if (plan <= 0) return 0;
+
+    if (overloaded) {
+        if (gpuMsEma < 0.45 * intervalNow) overloaded = false;
+    } else if (gpuMsEma > 0.6 * intervalNow) {
+        overloaded = true;
+    }
+    // While paused, run one frame in a while to learn whether the GPU recovered.
+    if (overloaded && (newFrameCount % 24) != 0) {
+        fillCredit = 0.0;
+        return 0;
+    }
+
+    if (plan != kPlanFill) {
+        for (int j = 0; j < plan; ++j) phases[j] = (float)(j + 1) / (float)(plan + 1);
+        return plan;
+    }
+
+    fill = true;
+    const double missing = std::clamp(ratio - 1.0, 0.0, (double)kMaxGen);
+    fillMaxGen = std::clamp((int)std::ceil(missing - 1e-3), 1, kMaxGen);
+    fillCredit += missing;
+    const int g = std::min((int)std::floor(fillCredit + 1e-6), kMaxGen);
+    fillCredit = std::min(fillCredit - g, 1.0);
+    for (int j = 0; j < g; ++j) phases[j] = (float)(j + 1) / (float)(g + 1);
+    return g;
 }
 
 void FrameGenState::publishStats(bool force, int state) {
@@ -1328,14 +1367,20 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
     }
 
     int k = 0;
+    float phases[kMaxGen] = {};
+    bool fill = false;
     if (newContent && !gap && curSlot >= 0 && intervalSamples >= 3 && intervalMs > 0.0)
-        k = decideK(intervalMs);
-    const bool doGen = k > 0;
+        k = planPhases(intervalMs, phases, fill);
+    else if (gap)
+        fillCredit = 0.0;
+    // Fill mode runs motion estimation on every pair, even without an insert, so
+    // the temporal candidates and cut detection stay continuous.
+    const bool doGen = k > 0 || fill;
     if (newContent) lastK = k;
 
     if (doGen) {
         const int prev = curSlot;
-        recordCompute(c, fgCb[slot], slot, prev, slot, k, !pyrValid[prev]);
+        recordCompute(c, fgCb[slot], slot, prev, slot, phases, k, !pyrValid[prev]);
         VkPipelineStageFlags waitScene = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         VkSubmitInfo fsi{};
         fsi.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -1386,9 +1431,31 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         vk.QueueSubmit(c->graphicsQueue, 1, &si, VK_NULL_HANDLE);
     };
 
+    auto msDur = [](double ms) {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms));
+    };
+
     if (!doGen) {
         present(composeScene[slot]);
         if (newContent) latencyEma = latencyEma > 0.0 ? latencyEma * 0.9 : 0.0;
+    } else if (fill) {
+        // Phase t is shown at anchor + (t - tMin) * interval with tMin the earliest
+        // phase the current ratio can need. Real frames then keep the same delay
+        // whether or not this interval inserts anything, and the last present still
+        // lands before the next source frame arrives.
+        const double iv = intervalMs;
+        const double tMin = 1.0 / (fillMaxGen + 1);
+        const double lead = std::min(gpuMsEma, iv * tMin * 0.6) + 1.0;
+        const auto anchor = Clock::now() + msDur(lead);
+        bool onTime = true;
+        for (int j = 0; j < k && onTime; ++j) {
+            onTime = paceUntil(anchor + msDur((phases[j] - tMin) * iv));
+            if (onTime) present(composeGen[j]);
+        }
+        if (onTime) paceUntil(anchor + msDur((1.0 - tMin) * iv));
+        present(composeScene[slot]);
+        const double added = msBetween(arrival, Clock::now());
+        latencyEma = latencyEma > 0.0 ? latencyEma * 0.85 + added * 0.15 : added;
     } else {
         // Even spacing across the source interval. The first generated frame
         // becomes visible once compute finishes, so later presents are timed
@@ -1398,11 +1465,12 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         const double gpuLead = std::min(gpuMsEma, slice * 0.6);
         Clock::time_point anchor{};
         bool anchored = false;
-        for (int j = 0; j < k; ++j) {
+        bool onTime = true;
+        for (int j = 0; j < k && onTime; ++j) {
             if (anchored) {
                 const auto target = anchor + std::chrono::duration_cast<Clock::duration>(
                     std::chrono::duration<double, std::milli>(j * slice));
-                sleepUntil(target);
+                if (!(onTime = paceUntil(target))) break;
                 if (msBetween(target, Clock::now()) > std::max(slice * 0.5, 6.0)) continue;
             }
             if (!present(composeGen[j])) continue;
@@ -1412,8 +1480,8 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
                 anchored = true;
             }
         }
-        if (anchored) {
-            sleepUntil(anchor + std::chrono::duration_cast<Clock::duration>(
+        if (anchored && onTime) {
+            paceUntil(anchor + std::chrono::duration_cast<Clock::duration>(
                 std::chrono::duration<double, std::milli>(k * slice)));
         }
         present(composeScene[slot]);
@@ -1493,7 +1561,7 @@ void VulkanRendererFrameGenConfigure(VulkanRendererContext* c, bool enabled, int
                                      int latency, float targetHz) {
     if (!c) return;
     FrameGenState* st = ensureState(c);
-    st->mode.store(std::clamp(mode, 0, 3));
+    st->mode.store(std::clamp(mode, 0, 1));
     st->quality.store(std::clamp(quality, 0, 2));
     st->latency.store(std::clamp(latency, 0, 2));
     st->targetHz.store(targetHz > 1.f ? targetHz : 60.f);

@@ -2072,7 +2072,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         setupSidebarFrameGen(vkRenderer);
     }
 
-    private static final String[] FRAME_GEN_MODES = {"2x", "3x", "4x", "Adaptive"};
+    private static final String[] FRAME_GEN_MODES = {"Power Saver", "Performance"};
     private static final String[] FRAME_GEN_QUALITY = {"Performance", "Balanced", "Quality"};
     private static final String[] FRAME_GEN_PACING = {"Low latency", "Balanced", "Smooth"};
 
