@@ -70,7 +70,6 @@ public class RenderingSidebarPolisherView extends View {
         styleSwitch(root.findViewById(R.id.SWFrameGen), onSurface, onSurfaceVariant, primary, surfaceVariant);
         styleSpinnerRow(root.findViewById(R.id.SPFrameGenMode), onSurface);
         styleSpinnerRow(root.findViewById(R.id.SPFrameGenQuality), onSurface);
-        styleSpinnerRow(root.findViewById(R.id.SPFrameGenLatency), onSurface);
         TextView frameGenStats = root.findViewById(R.id.TVFrameGenStats);
         if (frameGenStats != null) frameGenStats.setTextColor(onSurfaceVariant);
         postDelayed(() -> ensureVulkanUpscalers(getRootView(), 0), 100);

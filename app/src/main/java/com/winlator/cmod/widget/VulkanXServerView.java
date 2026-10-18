@@ -71,8 +71,6 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private boolean pendingFrameGen       = false;
     private int     pendingFrameGenMode   = 0;
     private int     pendingFrameGenQuality = 1;
-    private int     pendingFrameGenLatency = 1;
-
     private WinlatorHUD hudRef = null;
     private FrameRating classicHudRef = null;
     private volatile int fpsWindowId = -1;
@@ -143,7 +141,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private native void nativeSetPresentMode(long handle, int mode);
     private native int[] nativeGetSupportedPresentModes(long handle);
     private native void nativeSetFrameGen(long handle, boolean enabled, int mode, int quality,
-                                          int latency, float targetHz);
+                                          float targetHz);
     private native float[] nativeGetFrameGenStats(long handle);
 
     private native void nativeInitRootWindow(long handle, long rootId, long contentId, int width, int height);
@@ -667,7 +665,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private void applyFrameGen() {
         updateFrameGenSourceCap();
         nativeSetFrameGen(nativeHandle, pendingFrameGen, pendingFrameGenMode,
-            pendingFrameGenQuality, pendingFrameGenLatency, frameGenTargetRate());
+            pendingFrameGenQuality, frameGenTargetRate());
     }
 
     // Performance fills up to the FPS cap; the display refresh is the ceiling either way.
@@ -685,14 +683,12 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     /**
      * @param mode    0 power saver (game capped at half the refresh, then doubled),
      *                1 performance (generates only the frames missing up to the FPS cap)
-     * @param quality 0 performance, 1 balanced, 2 quality (motion estimation resolution)
-     * @param latency 0 low latency, 1 balanced, 2 smooth
+     * @param quality 0 low, 1 medium, 2 high (motion estimation detail)
      */
-    public void setFrameGen(boolean enabled, int mode, int quality, int latency) {
+    public void setFrameGen(boolean enabled, int mode, int quality) {
         pendingFrameGen = enabled;
         pendingFrameGenMode = mode;
         pendingFrameGenQuality = quality;
-        pendingFrameGenLatency = latency;
         updateFrameGenSourceCap();
         synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
     }

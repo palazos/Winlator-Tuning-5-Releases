@@ -60,10 +60,9 @@ struct FgImage {
 struct FrameGenState {
     // Configuration, written from any thread.
     std::atomic<bool>     enabled{false};
-    std::atomic<int>      mode{0};      // 0..2 fixed 2x..4x, 3 adaptive
-    std::atomic<int>      quality{1};   // flow resolution: 0 low, 1 balanced, 2 high
-    std::atomic<int>      latency{1};   // 0 low latency, 1 balanced, 2 smooth
-    std::atomic<float>    targetHz{60.f};
+    std::atomic<int>      mode{0};      // 0 power saver, 1 performance
+    std::atomic<int>      quality{1};   // motion estimation detail: 0 low, 1 medium, 2 high
+    std::atomic<float>    targetHz{60.f};  // output target: refresh, or the FPS cap in performance
     std::atomic<uint64_t> contentSerial{0};
     std::atomic<bool>     reconfigure{false};
 
@@ -1373,10 +1372,11 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         k = planPhases(intervalMs, phases, fill);
     else if (gap)
         fillCredit = 0.0;
-    // Fill mode runs motion estimation on every pair, even without an insert, so
-    // the temporal candidates and cut detection stay continuous.
-    const bool doGen = k > 0 || fill;
+    // Fill intervals without an insert skip compute entirely; the game shares the GPU.
+    const bool doGen = k > 0;
     if (newContent) lastK = k;
+    // The temporal candidate is only meaningful for the pair right before this one.
+    if (newContent && !doGen) haveFieldPrev = false;
 
     if (doGen) {
         const int prev = curSlot;
@@ -1435,7 +1435,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms));
     };
 
-    if (!doGen) {
+    if (!doGen && !fill) {
         present(composeScene[slot]);
         if (newContent) latencyEma = latencyEma > 0.0 ? latencyEma * 0.9 : 0.0;
     } else if (fill) {
@@ -1460,8 +1460,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         // Even spacing across the source interval. The first generated frame
         // becomes visible once compute finishes, so later presents are timed
         // from that point; FIFO then snaps each one to its own refresh.
-        static const double kPace[3] = {0.85, 1.0, 1.0};
-        const double slice = kPace[std::clamp(latency.load(), 0, 2)] * intervalMs / (double)(k + 1);
+        const double slice = intervalMs / (double)(k + 1);
         const double gpuLead = std::min(gpuMsEma, slice * 0.6);
         Clock::time_point anchor{};
         bool anchored = false;
@@ -1558,12 +1557,11 @@ void VulkanRendererFrameGenNoteContent(VulkanRendererContext* c, int w, int h) {
 }
 
 void VulkanRendererFrameGenConfigure(VulkanRendererContext* c, bool enabled, int mode, int quality,
-                                     int latency, float targetHz) {
+                                     float targetHz) {
     if (!c) return;
     FrameGenState* st = ensureState(c);
     st->mode.store(std::clamp(mode, 0, 1));
     st->quality.store(std::clamp(quality, 0, 2));
-    st->latency.store(std::clamp(latency, 0, 2));
     st->targetHz.store(targetHz > 1.f ? targetHz : 60.f);
     if (enabled && !st->enabled.load()) st->failed = false;
     st->enabled.store(enabled);

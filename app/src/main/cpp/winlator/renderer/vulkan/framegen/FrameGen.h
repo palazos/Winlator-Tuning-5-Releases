@@ -36,7 +36,7 @@ bool VulkanRendererFrameGenRender(VulkanRendererContext* ctx);
 void VulkanRendererFrameGenNoteContent(VulkanRendererContext* ctx, int width, int height);
 
 void VulkanRendererFrameGenConfigure(VulkanRendererContext* ctx, bool enabled, int mode,
-                                     int quality, int latency, float targetHz);
+                                     int quality, float targetHz);
 FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* ctx);
 
 // Must run before the device is destroyed.

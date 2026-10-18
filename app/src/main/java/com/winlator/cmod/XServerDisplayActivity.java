@@ -2073,8 +2073,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private static final String[] FRAME_GEN_MODES = {"Power Saver", "Performance"};
-    private static final String[] FRAME_GEN_QUALITY = {"Performance", "Balanced", "Quality"};
-    private static final String[] FRAME_GEN_PACING = {"Low latency", "Balanced", "Smooth"};
+    private static final String[] FRAME_GEN_QUALITY = {"Low", "Medium", "High"};
 
     // Frame generation follows the shortcut when launched from one, otherwise the container.
     private String frameGenGet(String key, String fallback) {
@@ -2114,12 +2113,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final Switch sw = findViewById(R.id.SWFrameGen);
         final Spinner spMode = findViewById(R.id.SPFrameGenMode);
         final Spinner spQuality = findViewById(R.id.SPFrameGenQuality);
-        final Spinner spPacing = findViewById(R.id.SPFrameGenLatency);
         final TextView tvStats = findViewById(R.id.TVFrameGenStats);
-        if (sw == null || spMode == null || spQuality == null || spPacing == null) return;
+        if (sw == null || spMode == null || spQuality == null) return;
 
-        String[][] labels = {FRAME_GEN_MODES, FRAME_GEN_QUALITY, FRAME_GEN_PACING};
-        Spinner[] spinners = {spMode, spQuality, spPacing};
+        String[][] labels = {FRAME_GEN_MODES, FRAME_GEN_QUALITY};
+        Spinner[] spinners = {spMode, spQuality};
         for (int i = 0; i < spinners.length; i++) {
             ArrayAdapter<String> a = createSidebarSpinnerAdapter(labels[i]);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -2128,19 +2126,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         spMode.setSelection(frameGenInt("graphicsFrameGenMode", 0, FRAME_GEN_MODES.length - 1), false);
         spQuality.setSelection(frameGenInt("graphicsFrameGenQuality", 1, FRAME_GEN_QUALITY.length - 1), false);
-        spPacing.setSelection(frameGenInt("graphicsFrameGenPacing", 1, FRAME_GEN_PACING.length - 1), false);
         final boolean initial = "1".equals(frameGenGet("graphicsFrameGen", "0"));
         sw.setChecked(initial);
         if (details != null) details.setVisibility(initial ? View.VISIBLE : View.GONE);
 
         final Runnable apply = () -> vkRenderer.setFrameGen(sw.isChecked(),
-            spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition(),
-            spPacing.getSelectedItemPosition());
+            spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition());
         final Runnable persist = () -> {
             frameGenPut("graphicsFrameGen", sw.isChecked() ? "1" : "0");
             frameGenPut("graphicsFrameGenMode", String.valueOf(spMode.getSelectedItemPosition()));
             frameGenPut("graphicsFrameGenQuality", String.valueOf(spQuality.getSelectedItemPosition()));
-            frameGenPut("graphicsFrameGenPacing", String.valueOf(spPacing.getSelectedItemPosition()));
         };
         apply.run();
 
@@ -2158,7 +2153,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
         };
         spMode.setOnItemSelectedListener(changed);
         spQuality.setOnItemSelectedListener(changed);
-        spPacing.setOnItemSelectedListener(changed);
 
         if (tvStats == null) return;
         final Runnable[] poll = new Runnable[1];
