@@ -68,6 +68,10 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private int     pendingPostFXMode     = 0;
     private float   pendingSharpness      = 0.5f;
     private boolean pendingSwapRB         = false;
+    private boolean pendingFrameGen       = false;
+    private int     pendingFrameGenMode   = 0;
+    private int     pendingFrameGenQuality = 1;
+    private int     pendingFrameGenLatency = 1;
 
     private WinlatorHUD hudRef = null;
     private FrameRating classicHudRef = null;
@@ -137,6 +141,9 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private native void nativeSetSwapRB(long handle, boolean enabled);
     private native void nativeSetPresentMode(long handle, int mode);
     private native int[] nativeGetSupportedPresentModes(long handle);
+    private native void nativeSetFrameGen(long handle, boolean enabled, int mode, int quality,
+                                          int latency, float targetHz);
+    private native float[] nativeGetFrameGenStats(long handle);
 
     private native void nativeInitRootWindow(long handle, long rootId, long contentId, int width, int height);
     private native void nativeCreateWindow(long handle, long id, long parentId, long contentId,
@@ -195,6 +202,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                         nativeSetStretchMode(nativeHandle, pendingStretchMode);
                         nativeSetPostFXMode(nativeHandle, pendingPostFXMode);
                         nativeSetSharpness(nativeHandle, pendingSharpness);
+                        applyFrameGen();
                         updateTransform();
                         nativeSetCursorVisible(nativeHandle, cursorVisible);
                         initComplete = true;
@@ -213,6 +221,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                     nativeSetSwapRB(nativeHandle, pendingSwapRB);
                     nativeSetPostFXMode(nativeHandle, pendingPostFXMode);
                     nativeSetSharpness(nativeHandle, pendingSharpness);
+                    applyFrameGen();
                     updateTransform();
                     nativeSetCursorVisible(nativeHandle, cursorVisible);
 
@@ -645,6 +654,39 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     public void setFilterMode(int mode) {
         pendingFilterMode = mode;
         synchronized (lock) { if (nativeHandle != 0) nativeSetFilterMode(nativeHandle, mode); }
+    }
+
+    private float displayRefreshRate() {
+        android.view.Display display = getDisplay();
+        float hz = display != null ? display.getRefreshRate() : 0f;
+        return hz > 1f ? hz : 60f;
+    }
+
+    // Caller must hold {@code lock} and have a valid native handle.
+    private void applyFrameGen() {
+        nativeSetFrameGen(nativeHandle, pendingFrameGen, pendingFrameGenMode,
+            pendingFrameGenQuality, pendingFrameGenLatency, displayRefreshRate());
+    }
+
+    /**
+     * @param mode    0..2 fixed 2x..4x, 3 adaptive to the display refresh rate
+     * @param quality 0 performance, 1 balanced, 2 quality (motion estimation resolution)
+     * @param latency 0 low latency, 1 balanced, 2 smooth
+     */
+    public void setFrameGen(boolean enabled, int mode, int quality, int latency) {
+        pendingFrameGen = enabled;
+        pendingFrameGenMode = mode;
+        pendingFrameGenQuality = quality;
+        pendingFrameGenLatency = latency;
+        synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
+    }
+
+    /** srcFps, outFps, gpuMs, addedLatencyMs, generatedPerFrame, state (0 off,1 on,2 n/a,3 paused). */
+    public float[] getFrameGenStats() {
+        synchronized (lock) {
+            if (nativeHandle != 0) return nativeGetFrameGenStats(nativeHandle);
+        }
+        return new float[6];
     }
 
     public void setSwapRB(boolean enabled) {

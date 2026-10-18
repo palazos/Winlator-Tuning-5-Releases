@@ -130,6 +130,20 @@ add_custom_command(
     COMMENT "Compiling window_postfx.frag -> window_postfx_frag.h"
 )
 
+# Frame generation compute shaders (isolated under vulkan/framegen).
+set(FG_SHADER_HEADERS "")
+foreach(FG_SHADER down flow filter interp)
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fg_${FG_SHADER}_comp.h
+        COMMAND glslangValidator -V --vn fg_${FG_SHADER}_comp_code
+                -x -o ${CMAKE_CURRENT_BINARY_DIR}/fg_${FG_SHADER}_comp.h
+                ${VULKAN_RENDERER_DIR}/framegen/fg_${FG_SHADER}.comp
+        DEPENDS ${VULKAN_RENDERER_DIR}/framegen/fg_${FG_SHADER}.comp
+        COMMENT "Compiling fg_${FG_SHADER}.comp -> fg_${FG_SHADER}_comp.h"
+    )
+    list(APPEND FG_SHADER_HEADERS ${CMAKE_CURRENT_BINARY_DIR}/fg_${FG_SHADER}_comp.h)
+endforeach()
+
 set(VULKAN_CONTEXT_SOURCE ${VULKAN_RENDERER_DIR}/VulkanRendererContext.cpp)
 set(VULKAN_CONTEXT_LEGACY ${CMAKE_CURRENT_BINARY_DIR}/VulkanRendererContext_legacy.cpp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${VULKAN_CONTEXT_SOURCE})
@@ -220,6 +234,8 @@ add_library(vulkan_renderer SHARED
         ${VULKAN_CONTEXT_LEGACY}
         winlator/renderer/vulkan/VulkanRendererFilters.cpp
         winlator/renderer/vulkan/VulkanRendererPipelineOpt.cpp
+        winlator/renderer/vulkan/framegen/FrameGen.cpp
+        ${FG_SHADER_HEADERS}
 
         winlator/renderer/vulkan/view_transformation.cpp
         winlator/renderer/vulkan/xform.cpp

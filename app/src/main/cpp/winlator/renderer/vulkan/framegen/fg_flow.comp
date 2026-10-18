@@ -1,0 +1,95 @@
+#version 450
+// Symmetric (bilateral) block-matching motion estimation, one pyramid level.
+// The flow f is the total displacement from the previous to the current frame,
+// expressed at the position of the interpolated frame at t = 0.5:
+//   prev(x - f/2)  ~  cur(x + f/2)
+// so no flow projection is needed for the middle frame and occlusions are
+// handled better than with a one-directional flow.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D prevTex;
+layout(binding = 1) uniform sampler2D curTex;
+layout(binding = 2) uniform sampler2D priorTex;
+layout(binding = 3, rgba16f) uniform writeonly image2D flowOut;
+
+layout(push_constant) uniform PC {
+    ivec2 size;
+    int   radius;
+    int   hasPrior;
+    int   patchMode; // 0: 3x3, 1: plus shaped
+    int   subpel;    // refine to half-pixel precision
+    float lambda;    // smoothness penalty towards the coarser estimate
+    float pad;
+} pc;
+
+vec3 fetchP(vec2 p) { return textureLod(prevTex, (p + 0.5) / vec2(pc.size), 0.0).rgb; }
+vec3 fetchC(vec2 p) { return textureLod(curTex,  (p + 0.5) / vec2(pc.size), 0.0).rgb; }
+
+vec2 patchOffset(int i) {
+    if (pc.patchMode == 0) return vec2(float(i % 3 - 1), float(i / 3 - 1));
+    if (i == 0) return vec2(0.0);
+    if (i == 1) return vec2(-1.0, 0.0);
+    if (i == 2) return vec2( 1.0, 0.0);
+    if (i == 3) return vec2(0.0, -1.0);
+    return vec2(0.0, 1.0);
+}
+
+float matchCost(vec2 pix, vec2 f) {
+    vec2 a = pix - 0.5 * f;
+    vec2 b = pix + 0.5 * f;
+    int n = pc.patchMode == 0 ? 9 : 5;
+    float sum = 0.0;
+    for (int i = 0; i < n; ++i) {
+        vec2 o = patchOffset(i);
+        vec3 d = abs(fetchP(a + o) - fetchC(b + o));
+        sum += d.r + d.g + d.b;
+    }
+    return sum / (float(n) * 3.0);
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(gid, pc.size))) return;
+    vec2 pix = vec2(gid);
+
+    vec2 prior = vec2(0.0);
+    if (pc.hasPrior != 0)
+        prior = textureLod(priorTex, (pix + 0.5) / vec2(pc.size), 0.0).rg * 2.0;
+
+    vec2 base = floor(prior + 0.5);
+    vec2 best = base;
+    float bestRaw = matchCost(pix, base);
+    float bestScore = bestRaw + pc.lambda * length(base - prior);
+
+    // Static content (HUD, menus) is common enough to deserve its own candidate.
+    if (base != vec2(0.0)) {
+        float raw = matchCost(pix, vec2(0.0));
+        float score = raw + pc.lambda * length(prior);
+        if (score < bestScore) { bestScore = score; bestRaw = raw; best = vec2(0.0); }
+    }
+
+    for (int dy = -pc.radius; dy <= pc.radius; ++dy) {
+        for (int dx = -pc.radius; dx <= pc.radius; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            vec2 cand = base + vec2(float(dx), float(dy));
+            float raw = matchCost(pix, cand);
+            float score = raw + pc.lambda * length(cand - prior);
+            if (score < bestScore) { bestScore = score; bestRaw = raw; best = cand; }
+        }
+    }
+
+    if (pc.subpel != 0) {
+        vec2 center = best;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                vec2 cand = center + 0.5 * vec2(float(dx), float(dy));
+                float raw = matchCost(pix, cand);
+                float score = raw + pc.lambda * length(cand - prior);
+                if (score < bestScore) { bestScore = score; bestRaw = raw; best = cand; }
+            }
+        }
+    }
+
+    imageStore(flowOut, gid, vec4(best, bestRaw, 1.0));
+}

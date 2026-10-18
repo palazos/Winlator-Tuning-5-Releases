@@ -368,6 +368,29 @@ Java_com_winlator_cmod_widget_VulkanXServerView_nativeGetSwapchainSize(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_VulkanXServerView_nativeSetFrameGen(
+    JNIEnv*, jobject, jlong handle, jboolean enabled, jint mode, jint quality, jint latency,
+    jfloat targetHz)
+{
+    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
+    if (r) VulkanRendererFrameGenConfigure(r, enabled == JNI_TRUE, mode, quality, latency, targetHz);
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_winlator_cmod_widget_VulkanXServerView_nativeGetFrameGenStats(
+    JNIEnv* env, jobject, jlong handle)
+{
+    jfloatArray arr = env->NewFloatArray(6);
+    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
+    if (!r) return arr;
+    FrameGenStats s = VulkanRendererFrameGenGetStats(r);
+    jfloat vals[6] = { s.srcFps, s.outFps, s.gpuMs, s.addedLatencyMs,
+                       (jfloat)s.generated, (jfloat)s.state };
+    env->SetFloatArrayRegion(arr, 0, 6, vals);
+    return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_VulkanXServerView_nativeDetachSurface(
     JNIEnv*, jobject, jlong handle)
 {

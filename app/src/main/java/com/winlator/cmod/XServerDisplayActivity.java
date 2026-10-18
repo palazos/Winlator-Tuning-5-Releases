@@ -1927,10 +1927,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         Spinner spColorMode        = findViewById(R.id.SPColorMode);
         View    btSaveGraphicsPreset = findViewById(R.id.BTSaveGraphicsPreset);
         View    llFrameGenOptions  = findViewById(R.id.LLFrameGenOptions);
-        Spinner spFrameGenFPS      = findViewById(R.id.SPFrameGenFPS);
 
-        if (llFrameGenOptions != null) llFrameGenOptions.setVisibility(View.GONE);
-        if (spFrameGenFPS  != null) spFrameGenFPS.setVisibility(View.GONE);
+        if (llFrameGenOptions != null) llFrameGenOptions.setVisibility(isVulkanRenderer ? View.VISIBLE : View.GONE);
         if (spColorMode    != null) spColorMode.setVisibility(View.GONE);
         if (llStandardOptions != null) llStandardOptions.setVisibility(isVulkanRenderer ? View.VISIBLE : View.GONE);
         if (btSaveGraphicsPreset != null) btSaveGraphicsPreset.setVisibility(isVulkanRenderer ? View.VISIBLE : View.GONE);
@@ -1959,7 +1957,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             spNativeFPS.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
                     if (llStandardOptions != null) llStandardOptions.setVisibility(isVulkanRenderer ? View.VISIBLE : View.GONE);
-                    if (llFrameGenOptions != null) llFrameGenOptions.setVisibility(View.GONE);
+                    if (llFrameGenOptions != null) llFrameGenOptions.setVisibility(isVulkanRenderer ? View.VISIBLE : View.GONE);
                     int fpsLimit = pos < fpsValues.length ? fpsValues[pos] : 0;
                     if (vkRenderer != null) vkRenderer.setFpsLimit(fpsLimit);
                     if (nativeRenderer != null) nativeRenderer.setFpsLimit(fpsLimit);
@@ -2071,13 +2069,119 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (lblSharpnessHeader != null) lblSharpnessHeader.setVisibility(sharpVis);
         if (sbSharpness        != null) sbSharpness.setVisibility(sharpVis);
 
-        final String[] frameGenLabels = {"2x Interpolation", "Always On"};
-        if (spFrameGenFPS != null) {
-            ArrayAdapter<String> a = createSidebarSpinnerAdapter(frameGenLabels);
+        setupSidebarFrameGen(vkRenderer);
+    }
+
+    private static final String[] FRAME_GEN_MODES = {"2x", "3x", "4x", "Adaptive"};
+    private static final String[] FRAME_GEN_QUALITY = {"Performance", "Balanced", "Quality"};
+    private static final String[] FRAME_GEN_PACING = {"Low latency", "Balanced", "Smooth"};
+
+    // Frame generation follows the shortcut when launched from one, otherwise the container.
+    private String frameGenGet(String key, String fallback) {
+        String path = getIntent().getStringExtra("shortcut_path");
+        if (container != null && path != null && !path.isEmpty() && new File(path).isFile()) {
+            String v = new Shortcut(container, new File(path)).getExtra(key, "");
+            if (!v.isEmpty()) return v;
+        }
+        if (container == null) return fallback;
+        String v = container.getExtra(key);
+        return v == null || v.isEmpty() ? fallback : v;
+    }
+
+    private void frameGenPut(String key, String value) {
+        if (container == null) return;
+        String path = getIntent().getStringExtra("shortcut_path");
+        if (path != null && !path.isEmpty() && new File(path).isFile()) {
+            Shortcut store = new Shortcut(container, new File(path));
+            store.putExtra(key, value);
+            store.saveData();
+        } else {
+            container.putExtra(key, value);
+            container.saveData();
+        }
+    }
+
+    private int frameGenInt(String key, int def, int max) {
+        try {
+            return Math.max(0, Math.min(max, Integer.parseInt(frameGenGet(key, String.valueOf(def)))));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private void setupSidebarFrameGen(final VulkanXServerView vkRenderer) {
+        final View details = findViewById(R.id.LLFrameGenDetails);
+        final Switch sw = findViewById(R.id.SWFrameGen);
+        final Spinner spMode = findViewById(R.id.SPFrameGenMode);
+        final Spinner spQuality = findViewById(R.id.SPFrameGenQuality);
+        final Spinner spPacing = findViewById(R.id.SPFrameGenLatency);
+        final TextView tvStats = findViewById(R.id.TVFrameGenStats);
+        if (sw == null || spMode == null || spQuality == null || spPacing == null) return;
+
+        String[][] labels = {FRAME_GEN_MODES, FRAME_GEN_QUALITY, FRAME_GEN_PACING};
+        Spinner[] spinners = {spMode, spQuality, spPacing};
+        for (int i = 0; i < spinners.length; i++) {
+            ArrayAdapter<String> a = createSidebarSpinnerAdapter(labels[i]);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            spFrameGenFPS.setAdapter(a);
+            spinners[i].setAdapter(a);
         }
 
+        spMode.setSelection(frameGenInt("graphicsFrameGenMode", 0, FRAME_GEN_MODES.length - 1), false);
+        spQuality.setSelection(frameGenInt("graphicsFrameGenQuality", 1, FRAME_GEN_QUALITY.length - 1), false);
+        spPacing.setSelection(frameGenInt("graphicsFrameGenPacing", 1, FRAME_GEN_PACING.length - 1), false);
+        final boolean initial = "1".equals(frameGenGet("graphicsFrameGen", "0"));
+        sw.setChecked(initial);
+        if (details != null) details.setVisibility(initial ? View.VISIBLE : View.GONE);
+
+        final Runnable apply = () -> vkRenderer.setFrameGen(sw.isChecked(),
+            spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition(),
+            spPacing.getSelectedItemPosition());
+        final Runnable persist = () -> {
+            frameGenPut("graphicsFrameGen", sw.isChecked() ? "1" : "0");
+            frameGenPut("graphicsFrameGenMode", String.valueOf(spMode.getSelectedItemPosition()));
+            frameGenPut("graphicsFrameGenQuality", String.valueOf(spQuality.getSelectedItemPosition()));
+            frameGenPut("graphicsFrameGenPacing", String.valueOf(spPacing.getSelectedItemPosition()));
+        };
+        apply.run();
+
+        sw.setOnCheckedChangeListener((btn, checked) -> {
+            if (details != null) details.setVisibility(checked ? View.VISIBLE : View.GONE);
+            apply.run();
+            persist.run();
+        });
+        AdapterView.OnItemSelectedListener changed = new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                apply.run();
+                persist.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> p) {}
+        };
+        spMode.setOnItemSelectedListener(changed);
+        spQuality.setOnItemSelectedListener(changed);
+        spPacing.setOnItemSelectedListener(changed);
+
+        if (tvStats == null) return;
+        final Runnable[] poll = new Runnable[1];
+        poll[0] = () -> {
+            if (!tvStats.isAttachedToWindow()) return;
+            if (sw.isChecked() && tvStats.isShown()) {
+                float[] s = vkRenderer.getFrameGenStats();
+                int state = s.length > 5 ? (int) s[5] : 0;
+                String text;
+                switch (state) {
+                    case 1:
+                        text = String.format(java.util.Locale.US, "%.0f \u2192 %.0f FPS  |  GPU %.1f ms  |  +%.0f ms",
+                            s[0], s[1], s[2], s[3]);
+                        break;
+                    case 2: text = "Unavailable on this GPU"; break;
+                    case 3: text = "Paused: GPU overloaded"; break;
+                    default: text = "Waiting for frames..."; break;
+                }
+                tvStats.setText(text);
+            }
+            tvStats.postDelayed(poll[0], 500);
+        };
+        tvStats.post(poll[0]);
     }
 
         private void setupSidebarInputControls() {

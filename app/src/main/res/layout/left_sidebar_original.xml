@@ -366,19 +366,83 @@
                     android:background="@drawable/sidebar_card"
                     android:padding="12dp"
                     android:visibility="gone">
-                    <TextView
+                    <Switch
+                        android:id="@+id/SWFrameGen"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:text="Frame Generation"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-                    <Spinner
-                        android:id="@+id/SPFrameGenFPS"
+                        android:textSize="15sp" />
+                    <LinearLayout
+                        android:id="@+id/LLFrameGenDetails"
                         android:layout_width="match_parent"
-                        android:layout_height="42dp"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/sidebar_spinner" />
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="42dp"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Multiplier"
+                                android:textColor="#0055ff"
+                                android:textSize="13sp" />
+                            <Spinner
+                                android:id="@+id/SPFrameGenMode"
+                                android:layout_width="130dp"
+                                android:layout_height="36dp"
+                                android:background="@android:color/transparent" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="42dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Quality"
+                                android:textColor="#0055ff"
+                                android:textSize="13sp" />
+                            <Spinner
+                                android:id="@+id/SPFrameGenQuality"
+                                android:layout_width="130dp"
+                                android:layout_height="36dp"
+                                android:background="@android:color/transparent" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="42dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Pacing"
+                                android:textColor="#0055ff"
+                                android:textSize="13sp" />
+                            <Spinner
+                                android:id="@+id/SPFrameGenLatency"
+                                android:layout_width="130dp"
+                                android:layout_height="36dp"
+                                android:background="@android:color/transparent" />
+                        </LinearLayout>
+                        <TextView
+                            android:id="@+id/TVFrameGenStats"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textColor="#99FFFFFF"
+                            android:textSize="12sp"
+                            android:fontFamily="monospace" />
+                    </LinearLayout>
                 </LinearLayout>
                 <LinearLayout
                     android:id="@+id/BTSaveGraphicsPreset"

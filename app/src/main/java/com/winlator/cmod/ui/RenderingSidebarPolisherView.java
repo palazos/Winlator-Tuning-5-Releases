@@ -61,30 +61,18 @@ public class RenderingSidebarPolisherView extends View {
         View standard = root.findViewById(R.id.LLStandardOptions);
         restoreCard(standard, 12);
 
-        Switch superResolution = root.findViewById(R.id.SWEnableFSR);
-        if (superResolution != null) {
-            superResolution.setBackground(null);
-            superResolution.setPadding(0, 0, 0, 0);
-            superResolution.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            superResolution.setTextColor(onSurface);
-            ViewGroup.LayoutParams lp = superResolution.getLayoutParams();
-            if (lp != null) {
-                lp.height = dp(48);
-                superResolution.setLayoutParams(lp);
-            }
-
-            int[][] states = new int[][] {
-                    new int[] { android.R.attr.state_checked },
-                    new int[] { }
-            };
-            superResolution.setThumbTintList(new ColorStateList(states,
-                    new int[] { primary, onSurfaceVariant }));
-            superResolution.setTrackTintList(new ColorStateList(states,
-                    new int[] { primary, surfaceVariant }));
-        }
+        styleSwitch(root.findViewById(R.id.SWEnableFSR), onSurface, onSurfaceVariant, primary, surfaceVariant);
 
         styleSpinnerRow(root.findViewById(R.id.SPUpscalerMode), onSurface);
         styleSpinnerRow(root.findViewById(R.id.SPPostFXMode), onSurface);
+
+        restoreCard(root.findViewById(R.id.LLFrameGenOptions), 12);
+        styleSwitch(root.findViewById(R.id.SWFrameGen), onSurface, onSurfaceVariant, primary, surfaceVariant);
+        styleSpinnerRow(root.findViewById(R.id.SPFrameGenMode), onSurface);
+        styleSpinnerRow(root.findViewById(R.id.SPFrameGenQuality), onSurface);
+        styleSpinnerRow(root.findViewById(R.id.SPFrameGenLatency), onSurface);
+        TextView frameGenStats = root.findViewById(R.id.TVFrameGenStats);
+        if (frameGenStats != null) frameGenStats.setTextColor(onSurfaceVariant);
         postDelayed(() -> ensureVulkanUpscalers(getRootView(), 0), 100);
 
         TextView sharpnessHeader = root.findViewById(R.id.LBLSharpnessHeader);
@@ -169,6 +157,26 @@ public class RenderingSidebarPolisherView extends View {
             context = base;
         }
         return -1;
+    }
+
+    private void styleSwitch(Switch sw, int onSurface, int onSurfaceVariant, int primary, int surfaceVariant) {
+        if (sw == null) return;
+        sw.setBackground(null);
+        sw.setPadding(0, 0, 0, 0);
+        sw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        sw.setTextColor(onSurface);
+        ViewGroup.LayoutParams lp = sw.getLayoutParams();
+        if (lp != null) {
+            lp.height = dp(48);
+            sw.setLayoutParams(lp);
+        }
+
+        int[][] states = new int[][] {
+                new int[] { android.R.attr.state_checked },
+                new int[] { }
+        };
+        sw.setThumbTintList(new ColorStateList(states, new int[] { primary, onSurfaceVariant }));
+        sw.setTrackTintList(new ColorStateList(states, new int[] { primary, surfaceVariant }));
     }
 
     private void restoreCard(View view, int paddingDp) {
