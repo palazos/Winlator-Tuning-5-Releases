@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <vulkan/vulkan.h>
 
 // Frame generation layer for the Vulkan renderer.
@@ -26,7 +27,9 @@ struct FrameGenStats {
     float gpuMs = 0.f;
     float addedLatencyMs = 0.f;
     int   generated = 0;  // generated frames per real frame
-    int   state = 0;      // 0 off, 1 active, 2 unavailable, 3 paused (GPU too slow)
+    int   state = 0;      // 0 off, 1 active, 2 unavailable, 3 paused (GPU too slow),
+                          // 4 active with motion quality lowered for the GPU
+    int   quality = 0;    // motion quality in use
 };
 
 // Called from renderFrame. Returns true when the frame was fully handled.
@@ -38,6 +41,9 @@ void VulkanRendererFrameGenNoteContent(VulkanRendererContext* ctx, int width, in
 void VulkanRendererFrameGenConfigure(VulkanRendererContext* ctx, bool enabled, int mode,
                                      int quality, float targetHz);
 FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* ctx);
+
+// Display vsync timestamp (CLOCK_MONOTONIC ns, as given by Choreographer).
+void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs);
 
 // Must run before the device is destroyed.
 void VulkanRendererFrameGenDestroy(VulkanRendererContext* ctx);

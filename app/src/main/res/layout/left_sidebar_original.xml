@@ -407,7 +407,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Quality"
+                                android:text="Motion quality"
                                 android:textColor="#0055ff"
                                 android:textSize="13sp" />
                             <Spinner

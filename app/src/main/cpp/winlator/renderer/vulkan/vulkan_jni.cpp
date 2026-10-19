@@ -375,17 +375,23 @@ Java_com_winlator_cmod_widget_VulkanXServerView_nativeSetFrameGen(
     if (r) VulkanRendererFrameGenConfigure(r, enabled == JNI_TRUE, mode, quality, targetHz);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_VulkanXServerView_nativeNoteVsync(JNIEnv*, jclass, jlong frameTimeNs)
+{
+    VulkanRendererFrameGenNoteVsync((int64_t)frameTimeNs);
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_winlator_cmod_widget_VulkanXServerView_nativeGetFrameGenStats(
     JNIEnv* env, jobject, jlong handle)
 {
-    jfloatArray arr = env->NewFloatArray(6);
+    jfloatArray arr = env->NewFloatArray(7);
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
     if (!r) return arr;
     FrameGenStats s = VulkanRendererFrameGenGetStats(r);
-    jfloat vals[6] = { s.srcFps, s.outFps, s.gpuMs, s.addedLatencyMs,
-                       (jfloat)s.generated, (jfloat)s.state };
-    env->SetFloatArrayRegion(arr, 0, 6, vals);
+    jfloat vals[7] = { s.srcFps, s.outFps, s.gpuMs, s.addedLatencyMs,
+                       (jfloat)s.generated, (jfloat)s.state, (jfloat)s.quality };
+    env->SetFloatArrayRegion(arr, 0, 7, vals);
     return arr;
 }
 

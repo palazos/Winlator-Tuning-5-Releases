@@ -28,15 +28,18 @@ constexpr int      kMaxLevels   = 6;
 constexpr int      kMaxGen      = 3;
 constexpr uint32_t kMinLevelDim = 24;  // coarsest pyramid level is at least this large
 constexpr uint32_t kBlock       = 8;   // motion block size in pixels of each level
-constexpr int      kPlanFill    = 100; // plan id: fill the display refresh from any source rate
+// A buffer must be queued this long before a vsync to be shown on it.
+constexpr double   kLatchMs     = 2.0;
 
 // Minimum share of the screen a window must cover to count as "the game".
 constexpr float kContentAreaShare = 0.10f;
 
+std::atomic<int64_t> gVsyncNs{0};
+
 struct DownPC   { float ratio; int32_t fromColor; };
 struct MePC     { int32_t size[2]; int32_t mode, flags; float coarseScale[2]; float tempScale, lambda; };
-struct SelPC    { int32_t size[2]; float lambda, zeroBias; float pad[4]; };
-struct InterpPC { float outSize[2]; float fieldSize[2]; float t, confLo, confHi, pad; };
+struct SelPC    { int32_t size[2]; float lambda, zeroBias, coherentTh; float pad[3]; };
+struct InterpPC { float outSize[2]; float fieldSize[2]; float t, confLo, confHi, staticTh; };
 struct ScdPC    { int32_t size[2]; float cutTh, cutRatio; float pad[4]; };
 struct CopyPC   { int32_t unused[2]; };
 constexpr uint32_t kPushSize = 32;
@@ -62,7 +65,7 @@ struct FrameGenState {
     std::atomic<bool>     enabled{false};
     std::atomic<int>      mode{0};      // 0 power saver, 1 performance
     std::atomic<int>      quality{1};   // motion estimation detail: 0 low, 1 medium, 2 high
-    std::atomic<float>    targetHz{60.f};  // output target: refresh, or the FPS cap in performance
+    std::atomic<float>    targetHz{60.f};  // display refresh rate
     std::atomic<uint64_t> contentSerial{0};
     std::atomic<bool>     reconfigure{false};
 
@@ -129,7 +132,6 @@ struct FrameGenState {
     VkDescriptorSet dsDownN[kRing][kMaxLevels] = {};
     VkDescriptorSet dsSearch[kRing][kRing][kMaxLevels] = {};
     VkDescriptorSet dsProp[kRing][kRing][kMaxLevels] = {};   // A -> B
-    VkDescriptorSet dsPropBack[kRing][kRing] = {};           // B -> A, finest level
     VkDescriptorSet dsSelect[kRing][kRing] = {};
     VkDescriptorSet dsScd = VK_NULL_HANDLE;
     VkDescriptorSet dsKeepField = VK_NULL_HANDLE;
@@ -155,11 +157,17 @@ struct FrameGenState {
     double intervalMs = 0.0;
     int    intervalSamples = 0;
     int    kApplied = -1, kVotes = 0;
-    int    lastPlan = -1;
-    double fillCredit = 0.0;  // fractional generated frames owed to reach the target
-    int    fillMaxGen = 1;    // most frames one interval can insert at the current ratio
+    // Performance: vsync the last queued present lands on, the one of the last
+    // real frame, and the plan for this interval.
+    Clock::time_point vsLast{}, lastRealSlot{}, planSlot{}, planReal{};
+    bool   haveVsLast = false, haveLastReal = false, vsyncPlanned = false;
+    uint32_t perfPlans = 0, perfGens = 0, perfLate = 0;
     double gpuMsEma = 0.0;
     bool   overloaded = false;
+    int    overloadVotes = 0;
+    int    qualityCap = 2;        // lowered when the GPU cannot keep up
+    int    userQuality = -1;      // last requested quality; a change lifts the cap
+    int    effectiveQuality() const { return std::min(quality.load(), qualityCap); }
     uint32_t newFrameCount = 0;
     std::vector<VulkanRendererContext::DrawEntry> composeDraws;
 
@@ -217,15 +225,25 @@ struct FrameGenState {
                     VkPipelineStageFlags dst, VkAccessFlags srcA, VkAccessFlags dstA);
     void waitFence(VulkanRendererContext* c, VkFence fence);
     void collectGpuTime(VulkanRendererContext* c, int slot);
-    int  planPhases(double intervalNow, float* phases, bool& fill);
+    int  planPhases(double intervalNow, Clock::time_point arrival, float* phases);
+    int  planVsync(double intervalNow, Clock::time_point arrival, float* phases);
+    double vsyncPeriodMs() const { return 1000.0 / std::max(10.0f, targetHz.load()); }
+    bool vsyncBase(Clock::time_point& base) const {
+        const int64_t ns = gVsyncNs.load(std::memory_order_relaxed);
+        if (ns <= 0) return false;
+        base = Clock::time_point(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(ns)));
+        return msBetween(base, Clock::now()) < 500.0;
+    }
+    // First vsync a buffer ready at `ready` can be shown on.
+    Clock::time_point slotFor(Clock::time_point base, Clock::time_point ready) const {
+        const double p = vsyncPeriodMs();
+        const double n = std::ceil((msBetween(base, ready) + kLatchMs) / p);
+        return base + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(n * p));
+    }
+    void noteQueued(Clock::time_point planned);
     int  pickSlot() const {
         for (int i = 0; i < kRing; ++i) if (i != prevSlot && i != curSlot) return i;
         return 0;
-    }
-    void sleepUntil(Clock::time_point t) {
-        auto now = Clock::now();
-        if (t <= now) return;
-        std::this_thread::sleep_until(std::min(t, now + std::chrono::milliseconds(60)));
     }
     // Window textures alias the game's buffers, which it reuses soon after the
     // next present; pacing must not hold off sampling a newer frame. Returns false
@@ -517,12 +535,13 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     auto& vk = c->vk_;
     W = c->swapchainExt.width;
     H = c->swapchainExt.height;
-    appliedQuality = quality.load();
+    appliedQuality = effectiveQuality();
 
-    // Finest estimation level. Per-pixel vectors live at this resolution, so
-    // half resolution gives 2x2-pixel motion granularity on screen.
-    static const float kScale[3] = {0.35f, 0.5f, 0.6f};
-    const float scale = kScale[std::clamp(appliedQuality, 0, 2)];
+    // Finest estimation level, sized by its short side so a quality level costs the
+    // same on any output; per-pixel vectors live at this resolution.
+    static const float kShortSide[3] = {216.f, 270.f, 360.f};
+    const float shortSide = (float)std::max(1u, std::min(W, H));
+    const float scale = std::min(1.0f, kShortSide[std::clamp(appliedQuality, 0, 2)] / shortSide);
     lw[0] = std::max<uint32_t>(48, (uint32_t)std::lround((float)W * scale));
     lh[0] = std::max<uint32_t>(48, (uint32_t)std::lround((float)H * scale));
     levels = 1;
@@ -656,9 +675,6 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
                 writeCompute(c, dsProp[p][q][l], pyr[p][l].view, GEN, pyr[q][l].view, GEN,
                              fieldA[l].view, GEN, fieldB[l].view);
             }
-            dsPropBack[p][q] = allocSet(c, compLayout);
-            writeCompute(c, dsPropBack[p][q], pyr[p][0].view, GEN, pyr[q][0].view, GEN,
-                         fieldB[0].view, GEN, fieldA[0].view);
             dsSelect[p][q] = allocSet(c, compLayout);
             writeCompute(c, dsSelect[p][q], pyr[p][0].view, GEN, pyr[q][0].view, GEN,
                          fieldB[0].view, GEN, vecField.view);
@@ -694,7 +710,6 @@ void FrameGenState::destroyResources(VulkanRendererContext* c) {
     std::memset(dsDownN, 0, sizeof(dsDownN));
     std::memset(dsSearch, 0, sizeof(dsSearch));
     std::memset(dsProp, 0, sizeof(dsProp));
-    std::memset(dsPropBack, 0, sizeof(dsPropBack));
     std::memset(dsSelect, 0, sizeof(dsSelect));
     std::memset(dsInterp, 0, sizeof(dsInterp));
     std::memset(composeScene, 0, sizeof(composeScene));
@@ -768,6 +783,9 @@ bool FrameGenState::activate(VulkanRendererContext* c) {
         std::lock_guard<std::mutex> lk(c->renderMutex);
         c->completedSerial = c->submittedSerial;
     }
+    userQuality = quality.load();
+    qualityCap = 2;
+    overloadVotes = 0;
     try {
         if (!createPipelines(c) || !createResources(c)) throw std::runtime_error("setup");
     } catch (const std::exception& e) {
@@ -785,8 +803,7 @@ bool FrameGenState::activate(VulkanRendererContext* c) {
     intervalSamples = 0;
     kApplied = -1;
     kVotes = 0;
-    lastPlan = -1;
-    fillCredit = 0.0;
+    haveVsLast = haveLastReal = false;
     gpuMsEma = 0.0;
     overloaded = false;
     newFrameCount = 0;
@@ -886,8 +903,7 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         pc.size[0] = (int32_t)lw[l];
         pc.size[1] = (int32_t)lh[l];
         pc.mode = 0;
-        pc.flags = (coarsest ? kMeWide : kMeCoarse) | (haveFieldPrev ? kMeTemporal : 0) |
-                   ((l == 0 && q > 0) ? kMeHalfPel : 0);
+        pc.flags = (coarsest ? kMeWide : kMeCoarse) | (haveFieldPrev ? kMeTemporal : 0);
         if (!coarsest) {
             pc.coarseScale[0] = (float)lw[l] / (float)lw[l + 1];
             pc.coarseScale[1] = (float)lh[l] / (float)lh[l + 1];
@@ -901,12 +917,6 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         pc.mode = 1;
         dispatch(c, cb, pipeMe, dsProp[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
         rw();
-        if (l == 0 && q == 2) {
-            dispatch(c, cb, pipeMe, dsPropBack[prev][cur], &pc, sizeof(pc), bw[0], bh[0]);
-            rw();
-            dispatch(c, cb, pipeMe, dsProp[prev][cur][0], &pc, sizeof(pc), bw[0], bh[0]);
-            rw();
-        }
     }
 
     ScdPC spc{};
@@ -921,6 +931,10 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
     sel.size[1] = (int32_t)lh[0];
     sel.lambda = 0.0015f;
     sel.zeroBias = 0.008f;
+    // Shortcuts trade edge precision inside coherent or static regions for GPU time.
+    static const float kCoherentTh[3] = {1.0f, 0.75f, 0.5f};
+    static const float kStaticTh[3] = {0.5f, 0.25f, 0.25f};
+    sel.coherentTh = kCoherentTh[q];
     dispatch(c, cb, pipeSelect, dsSelect[prev][cur], &sel, sizeof(sel), lw[0], lh[0]);
     rw();
 
@@ -933,6 +947,7 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         ipc.t = phases[j];
         ipc.confLo = 0.04f;
         ipc.confHi = 0.12f;
+        ipc.staticTh = kStaticTh[q];
         dispatch(c, cb, pipeInterp, dsInterp[prev][cur][j], &ipc, sizeof(ipc), W, H);
     }
 
@@ -1160,21 +1175,19 @@ bool FrameGenState::presentCompose(VulkanRendererContext* c, VkDescriptorSet ds,
 // Pacing policy
 // ---------------------------------------------------------------------------
 
-// Fills phases (0,1) of the generated frames to insert before this real frame.
-// Mode 0 (power saver) doubles a source capped at half the refresh by the Java side.
-// Mode 1 (performance) keeps every real frame and only inserts the ones the source
-// misses to reach the target (the FPS cap): 45 -> 60 adds one midpoint frame every
-// third interval, so most of what is shown is still real.
-int FrameGenState::planPhases(double intervalNow, float* phases, bool& fill) {
+// Fills phases (0,1) of the generated frames to show for this source interval.
+// Power saver doubles a source the Java side caps at half the refresh.
+// Performance leaves the game alone and only fills the refreshes that would
+// otherwise repeat a frame (see planVsync).
+int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, float* phases) {
     const double src = 1000.0 / std::max(1.0, intervalNow);
     const double hz = std::max(10.0f, targetHz.load());
     const double ratio = hz / src;
     const int m = mode.load();
-    fill = false;
 
     int want = 0;
-    if (m == 0 && ratio >= 2.0 / 1.08) want = 1;
-    else if (ratio > 1.03) want = kPlanFill;
+    if (m == 0) want = ratio >= 2.0 / 1.08 ? 1 : 0;
+    else if (ratio > 1.01) want = 1;
 
     // Switching the multiplier is visible as a hitch, so require a stable vote.
     if (kApplied < 0) {
@@ -1186,36 +1199,81 @@ int FrameGenState::planPhases(double intervalNow, float* phases, bool& fill) {
     }
 
     const int plan = kApplied;
-    if (plan != lastPlan) {
-        lastPlan = plan;
-        fillCredit = 0.0;
-    }
     if (plan <= 0) return 0;
 
     if (overloaded) {
         if (gpuMsEma < 0.45 * intervalNow) overloaded = false;
     } else if (gpuMsEma > 0.6 * intervalNow) {
-        overloaded = true;
+        if (++overloadVotes >= 8) {
+            overloadVotes = 0;
+            // Cheaper motion estimation first; pausing generation is the last resort.
+            if (appliedQuality > 0) {
+                qualityCap = appliedQuality - 1;
+                gpuMsEma = 0.0;
+            } else {
+                overloaded = true;
+            }
+        }
+    } else {
+        overloadVotes = 0;
     }
     // While paused, run one frame in a while to learn whether the GPU recovered.
-    if (overloaded && (newFrameCount % 24) != 0) {
-        fillCredit = 0.0;
-        return 0;
-    }
+    if (overloaded && (newFrameCount % 24) != 0) return 0;
 
-    if (plan != kPlanFill) {
-        for (int j = 0; j < plan; ++j) phases[j] = (float)(j + 1) / (float)(plan + 1);
-        return plan;
-    }
+    if (m == 1) return planVsync(intervalNow, arrival, phases);
+    phases[0] = 0.5f;
+    return 1;
+}
 
-    fill = true;
-    const double missing = std::clamp(ratio - 1.0, 0.0, (double)kMaxGen);
-    fillMaxGen = std::clamp((int)std::ceil(missing - 1e-3), 1, kMaxGen);
-    fillCredit += missing;
-    const int g = std::min((int)std::floor(fillCredit + 1e-6), kMaxGen);
-    fillCredit = std::min(fillCredit - g, 1.0);
-    for (int j = 0; j < g; ++j) phases[j] = (float)(j + 1) / (float)(g + 1);
-    return g;
+// Each real frame is shown a fixed number of vsyncs after the first one its
+// generated frames could reach. That delay leaves room in front of it, so on
+// arrival every vsync left empty since the previous real frame is known and
+// gets a generated frame; nothing depends on guessing the next arrival.
+int FrameGenState::planVsync(double intervalNow, Clock::time_point arrival, float* phases) {
+    Clock::time_point base;
+    if (!vsyncBase(base)) return 0;
+    const double p = vsyncPeriodMs();
+    auto ms = [](double v) {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(v));
+    };
+    const int reserve = std::clamp((int)std::lround(intervalNow / p) - 1, 1, kMaxGen);
+    const auto ready = slotFor(base, arrival + ms(std::min(gpuMsEma, p) + 1.5));
+    auto real = ready + ms(reserve * p);
+    auto gen = ready;
+    if (haveVsLast) {
+        if (real < vsLast + ms(p * 1.5)) real = vsLast + ms(p);
+        if (gen < vsLast + ms(p * 0.5)) gen = vsLast + ms(p);
+    }
+    const int k = std::clamp((int)std::lround(msBetween(gen, real) / p), 0, kMaxGen);
+    const double span = haveLastReal ? msBetween(lastRealSlot, real) : 0.0;
+    for (int j = 0; j < k; ++j) {
+        const double at = msBetween(lastRealSlot, gen) + j * p;
+        phases[j] = span > p * 0.5 ? (float)std::clamp(at / span, 0.05, 0.95)
+                                   : (float)(j + 1) / (float)(k + 1);
+    }
+    planSlot = gen;
+    planReal = real;
+    vsyncPlanned = true;
+    ++perfPlans;
+    perfGens += k;
+    return k;
+}
+
+void FrameGenState::noteQueued(Clock::time_point planned) {
+    Clock::time_point base;
+    if (!vsyncBase(base)) { haveVsLast = false; return; }
+    const double p = vsyncPeriodMs();
+    auto ms = [](double v) {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(v));
+    };
+    const auto now = Clock::now();
+    Clock::time_point slot = std::max(planned, slotFor(base, now + ms(0.5)));
+    // FIFO shows one buffer per vsync, so a queued present goes after the last one.
+    if (haveVsLast && slot < vsLast + ms(p * 0.5)) slot = vsLast + ms(p);
+    // An estimate running ahead of the real queue would stop all generation.
+    const auto cap = slotFor(base, now) + ms(p * 2.0);
+    vsLast = std::min(slot, cap);
+    haveVsLast = true;
 }
 
 void FrameGenState::publishStats(bool force, int state) {
@@ -1227,10 +1285,17 @@ void FrameGenState::publishStats(bool force, int state) {
         stats.srcFps = (float)(srcCount * 1000.0 / dt);
         stats.outFps = (float)(outCount * 1000.0 / dt);
     }
+    if (mode.load() == 1 && (state == 1 || state == 3 || state == 4)) {
+        FG_LOGI("perf: state %d src %.1f out %.1f plans %u gens %u late %u gpu %.1fms lat %.1fms q %d",
+                state, stats.srcFps, stats.outFps, perfPlans, perfGens, perfLate, gpuMsEma,
+                latencyEma, appliedQuality);
+    }
+    perfPlans = perfGens = perfLate = 0;
     stats.gpuMs = (float)gpuMsEma;
     stats.addedLatencyMs = (float)latencyEma;
     stats.generated = lastK;
     stats.state = state;
+    stats.quality = appliedQuality;
     statsStart = now;
     srcCount = outCount = 0;
 }
@@ -1242,8 +1307,12 @@ void FrameGenState::publishStats(bool force, int state) {
 bool FrameGenState::renderFrame(VulkanRendererContext* c) {
     auto& vk = c->vk_;
 
+    if (quality.load() != userQuality) {
+        userQuality = quality.load();
+        qualityCap = 2;
+    }
     if (W != c->swapchainExt.width || H != c->swapchainExt.height ||
-        appliedQuality != quality.load()) {
+        appliedQuality != effectiveQuality()) {
         vk.DeviceWaitIdle(c->device);
         {
             std::lock_guard<std::mutex> lk(c->renderMutex);
@@ -1367,12 +1436,9 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
 
     int k = 0;
     float phases[kMaxGen] = {};
-    bool fill = false;
+    vsyncPlanned = false;
     if (newContent && !gap && curSlot >= 0 && intervalSamples >= 3 && intervalMs > 0.0)
-        k = planPhases(intervalMs, phases, fill);
-    else if (gap)
-        fillCredit = 0.0;
-    // Fill intervals without an insert skip compute entirely; the game shares the GPU.
+        k = planPhases(intervalMs, arrival, phases);
     const bool doGen = k > 0;
     if (newContent) lastK = k;
     // The temporal candidate is only meaningful for the pair right before this one.
@@ -1431,31 +1497,47 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         vk.QueueSubmit(c->graphicsQueue, 1, &si, VK_NULL_HANDLE);
     };
 
-    auto msDur = [](double ms) {
-        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms));
+    const bool vsyncMode = mode.load() == 1;
+    const double vp = vsyncPeriodMs();
+    auto msDur = [](double v) {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(v));
+    };
+    auto presentVsync = [&](VkDescriptorSet ds, Clock::time_point planned) {
+        const auto t0 = Clock::now();
+        const bool ok = present(ds);
+        // Blocking this long means the queue is not what the model thinks; resync.
+        if (msBetween(t0, Clock::now()) > vp) haveVsLast = false;
+        else if (ok) noteQueued(planned);
+        return ok;
     };
 
-    if (!doGen && !fill) {
-        present(composeScene[slot]);
-        if (newContent) latencyEma = latencyEma > 0.0 ? latencyEma * 0.9 : 0.0;
-    } else if (fill) {
-        // Phase t is shown at anchor + (t - tMin) * interval with tMin the earliest
-        // phase the current ratio can need. Real frames then keep the same delay
-        // whether or not this interval inserts anything, and the last present still
-        // lands before the next source frame arrives.
-        const double iv = intervalMs;
-        const double tMin = 1.0 / (fillMaxGen + 1);
-        const double lead = std::min(gpuMsEma, iv * tMin * 0.6) + 1.0;
-        const auto anchor = Clock::now() + msDur(lead);
+    if (vsyncPlanned) {
+        // Each item is presented right after the latch point of the vsync before
+        // its own, which keeps the FIFO queue one deep.
+        auto paceFor = [&](Clock::time_point slotTime) {
+            return paceUntil(slotTime - msDur(vp + kLatchMs - 0.5));
+        };
         bool onTime = true;
         for (int j = 0; j < k && onTime; ++j) {
-            onTime = paceUntil(anchor + msDur((phases[j] - tMin) * iv));
-            if (onTime) present(composeGen[j]);
+            const auto slotTime = planSlot + msDur(j * vp);
+            if (!(onTime = paceFor(slotTime))) break;
+            presentVsync(composeGen[j], slotTime);
         }
-        if (onTime) paceUntil(anchor + msDur((1.0 - tMin) * iv));
-        present(composeScene[slot]);
-        const double added = msBetween(arrival, Clock::now());
+        if (onTime) onTime = paceFor(planReal);
+        if (!onTime) ++perfLate;
+        presentVsync(composeScene[slot], onTime ? planReal : Clock::now());
+        lastRealSlot = vsLast;
+        haveLastReal = haveVsLast;
+        double added = msBetween(arrival, Clock::now());
         latencyEma = latencyEma > 0.0 ? latencyEma * 0.85 + added * 0.15 : added;
+    } else if (!doGen) {
+        if (vsyncMode) {
+            presentVsync(composeScene[slot], Clock::now());
+            if (newContent) { lastRealSlot = vsLast; haveLastReal = haveVsLast; }
+        } else {
+            present(composeScene[slot]);
+        }
+        if (newContent) latencyEma = latencyEma > 0.0 ? latencyEma * 0.9 : 0.0;
     } else {
         // Even spacing across the source interval. The first generated frame
         // becomes visible once compute finishes, so later presents are timed
@@ -1499,7 +1581,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         pyrValid[slot] = false;
     }
 
-    publishStats(false, overloaded ? 3 : 1);
+    publishStats(false, overloaded ? 3 : (appliedQuality < quality.load() ? 4 : 1));
     return true;
 }
 
@@ -1577,6 +1659,10 @@ FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* c) {
     out = st->stats;
     if (!st->enabled.load()) out.state = 0;
     return out;
+}
+
+void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs) {
+    gVsyncNs.store(frameTimeNs, std::memory_order_relaxed);
 }
 
 void VulkanRendererFrameGenDestroy(VulkanRendererContext* c) {

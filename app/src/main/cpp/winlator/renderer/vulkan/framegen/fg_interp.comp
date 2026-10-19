@@ -17,7 +17,7 @@ layout(push_constant) uniform PC {
     float t;
     float confLo;
     float confHi;
-    float pad;
+    float staticTh; // vectors shorter than this copy the nearer frame; 0 disables
 } pc;
 
 bool inside(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))); }
@@ -27,13 +27,20 @@ vec4 fetchVec(vec2 fpos) {
     return texelFetch(vecTex, p, 0);
 }
 
+// Warps land on half pixels at mid phases, where bilinear filtering averages
+// neighbours and visibly softens every moving pixel. Snapping both sides the
+// same way keeps the pair aligned and costs at most half a pixel of position.
+vec3 fetchPixel(sampler2D tex, vec2 uv) {
+    ivec2 p = clamp(ivec2(floor(uv * pc.outSize)), ivec2(0), ivec2(pc.outSize) - 1);
+    return texelFetch(tex, p, 0).rgb;
+}
+
 void main() {
     ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(gid, ivec2(pc.outSize)))) return;
 
     vec2 uv = (vec2(gid) + 0.5) / pc.outSize;
-    vec3 hold = pc.t < 0.5 ? textureLod(prevTex, uv, 0.0).rgb
-                           : textureLod(curTex, uv, 0.0).rgb;
+    vec3 hold = pc.t < 0.5 ? texelFetch(prevTex, gid, 0).rgb : texelFetch(curTex, gid, 0).rgb;
 
     if (texelFetch(scdTex, ivec2(0), 0).b > 0.5) {
         imageStore(outImg, gid, vec4(hold, 1.0));
@@ -44,6 +51,10 @@ void main() {
     // land on the right trajectory for other phases.
     vec2 fpos = uv * pc.fieldSize;
     vec4 f = fetchVec(fpos);
+    if (dot(f.rg, f.rg) < pc.staticTh * pc.staticTh) {
+        imageStore(outImg, gid, vec4(hold, 1.0));
+        return;
+    }
     if (abs(pc.t - 0.5) > 0.01) f = fetchVec(fpos - (pc.t - 0.5) * f.rg);
 
     vec2 vuv = f.rg / pc.fieldSize;
@@ -57,16 +68,16 @@ void main() {
         return;
     }
     if (!pIn) {
-        imageStore(outImg, gid, vec4(textureLod(curTex, cUv, 0.0).rgb, 1.0));
+        imageStore(outImg, gid, vec4(fetchPixel(curTex, cUv), 1.0));
         return;
     }
     if (!cIn) {
-        imageStore(outImg, gid, vec4(textureLod(prevTex, pUv, 0.0).rgb, 1.0));
+        imageStore(outImg, gid, vec4(fetchPixel(prevTex, pUv), 1.0));
         return;
     }
 
-    vec3 p = textureLod(prevTex, pUv, 0.0).rgb;
-    vec3 c = textureLod(curTex,  cUv, 0.0).rgb;
+    vec3 p = fetchPixel(prevTex, pUv);
+    vec3 c = fetchPixel(curTex,  cUv);
     vec3 d = abs(p - c);
     float diff = (d.r + d.g + d.b) * (1.0 / 3.0);
     float conf = 1.0 - smoothstep(pc.confLo, pc.confHi, f.b);

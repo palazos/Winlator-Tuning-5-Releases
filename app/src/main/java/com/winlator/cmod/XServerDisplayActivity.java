@@ -2125,7 +2125,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         spMode.setSelection(frameGenInt("graphicsFrameGenMode", 0, FRAME_GEN_MODES.length - 1), false);
-        spQuality.setSelection(frameGenInt("graphicsFrameGenQuality", 1, FRAME_GEN_QUALITY.length - 1), false);
+        spQuality.setSelection(frameGenInt("graphicsFrameGenMotion", 2, FRAME_GEN_QUALITY.length - 1), false);
         final boolean initial = "1".equals(frameGenGet("graphicsFrameGen", "0"));
         sw.setChecked(initial);
         if (details != null) details.setVisibility(initial ? View.VISIBLE : View.GONE);
@@ -2135,7 +2135,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final Runnable persist = () -> {
             frameGenPut("graphicsFrameGen", sw.isChecked() ? "1" : "0");
             frameGenPut("graphicsFrameGenMode", String.valueOf(spMode.getSelectedItemPosition()));
-            frameGenPut("graphicsFrameGenQuality", String.valueOf(spQuality.getSelectedItemPosition()));
+            frameGenPut("graphicsFrameGenMotion", String.valueOf(spQuality.getSelectedItemPosition()));
         };
         apply.run();
 
@@ -2164,8 +2164,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 String text;
                 switch (state) {
                     case 1:
+                    case 4:
                         text = String.format(java.util.Locale.US, "%.0f \u2192 %.0f FPS  |  GPU %.1f ms  |  +%.0f ms",
                             s[0], s[1], s[2], s[3]);
+                        if (state == 4 && s.length > 6) {
+                            int q = Math.max(0, Math.min(FRAME_GEN_QUALITY.length - 1, (int) s[6]));
+                            text += "\nGPU busy: motion quality " + FRAME_GEN_QUALITY[q];
+                        }
                         break;
                     case 2: text = "Unavailable on this GPU"; break;
                     case 3: text = "Paused: GPU overloaded"; break;

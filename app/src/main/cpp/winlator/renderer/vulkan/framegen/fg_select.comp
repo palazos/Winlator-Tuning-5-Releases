@@ -15,7 +15,10 @@ layout(push_constant) uniform PC {
     ivec2 lvlSize;
     float lambda;   // cost per pixel of deviation from the smooth vector
     float zeroBias; // extra cost for the zero vector
-    vec4  pad;
+    float coherentTh; // block vectors closer than this skip the full search; 0 disables
+    float pad0;
+    float pad1;
+    float pad2;
 } pc;
 
 const float kBlock = 8.0;
@@ -49,6 +52,20 @@ void main() {
     vec2 v01 = texelFetch(field, clamp(i0 + ivec2(0, 1), ivec2(0), fs - 1), 0).rg;
     vec2 v11 = texelFetch(field, clamp(i0 + ivec2(1, 1), ivec2(0), fs - 1), 0).rg;
     vec2 smoothV = mix(mix(v00, v10, fr.x), mix(v01, v11, fr.x), fr.y);
+
+    // Inside coherent motion every block candidate is the same vector, so only a
+    // static overlay (zero) can still beat it.
+    vec2 spread = max(max(v00, v10), max(v01, v11)) - min(min(v00, v10), min(v01, v11));
+    if (pc.coherentTh > 0.0 && all(lessThan(spread, vec2(pc.coherentTh)))) {
+        vec2  v = smoothV;
+        float c = pixelCost(pos, v);
+        if (dot(v, v) > pc.coherentTh * pc.coherentTh) {
+            float cz = pixelCost(pos, vec2(0.0));
+            if (cz + pc.lambda * length(v) + pc.zeroBias < c) { v = vec2(0.0); c = cz; }
+        }
+        imageStore(outImg, gid, vec4(v, c, 1.0));
+        return;
+    }
 
     vec2  bestV = smoothV;
     float bestCost = pixelCost(pos, smoothV);

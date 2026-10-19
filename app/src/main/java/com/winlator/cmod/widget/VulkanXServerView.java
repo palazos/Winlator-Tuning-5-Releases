@@ -4,6 +4,9 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Choreographer;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -77,6 +80,18 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private volatile int fpsLimit = 0;
     private volatile int frameGenSourceCap = 0;
 
+    // Performance frame generation decides per vsync, so it needs the display's timestamps.
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean vsyncTracking = false;
+    private final Choreographer.FrameCallback vsyncCallback = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!vsyncTracking) return;
+            nativeNoteVsync(frameTimeNanos);
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
+
     private static volatile boolean nativeLibLoaded = false;
 
     public static synchronized void loadNativeLibrary() {
@@ -143,6 +158,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private native void nativeSetFrameGen(long handle, boolean enabled, int mode, int quality,
                                           float targetHz);
     private native float[] nativeGetFrameGenStats(long handle);
+    @FastNative private static native void nativeNoteVsync(long frameTimeNanos);
 
     private native void nativeInitRootWindow(long handle, long rootId, long contentId, int width, int height);
     private native void nativeCreateWindow(long handle, long id, long parentId, long contentId,
@@ -270,6 +286,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
 
     public void forceCleanup() {
         initComplete = false;
+        setVsyncTracking(false);
         if (initExecutor != null) {
             initExecutor.shutdownNow();
             try { initExecutor.awaitTermination(3, TimeUnit.SECONDS); }
@@ -665,14 +682,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private void applyFrameGen() {
         updateFrameGenSourceCap();
         nativeSetFrameGen(nativeHandle, pendingFrameGen, pendingFrameGenMode,
-            pendingFrameGenQuality, frameGenTargetRate());
-    }
-
-    // Performance fills up to the FPS cap; the display refresh is the ceiling either way.
-    private float frameGenTargetRate() {
-        float hz = displayRefreshRate();
-        int cap = fpsLimit;
-        return pendingFrameGenMode == 1 && cap > 0 ? Math.min(cap, hz) : hz;
+            pendingFrameGenQuality, displayRefreshRate());
     }
 
     private void updateFrameGenSourceCap() {
@@ -680,9 +690,19 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
             ? Math.round(displayRefreshRate() / 2f) : 0;
     }
 
+    private void setVsyncTracking(boolean on) {
+        if (vsyncTracking == on) return;
+        vsyncTracking = on;
+        mainHandler.post(() -> {
+            Choreographer ch = Choreographer.getInstance();
+            ch.removeFrameCallback(vsyncCallback);
+            if (vsyncTracking) ch.postFrameCallback(vsyncCallback);
+        });
+    }
+
     /**
      * @param mode    0 power saver (game capped at half the refresh, then doubled),
-     *                1 performance (generates only the frames missing up to the FPS cap)
+     *                1 performance (game uncapped, only refreshes it would miss get generated)
      * @param quality 0 low, 1 medium, 2 high (motion estimation detail)
      */
     public void setFrameGen(boolean enabled, int mode, int quality) {
@@ -690,10 +710,14 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         pendingFrameGenMode = mode;
         pendingFrameGenQuality = quality;
         updateFrameGenSourceCap();
+        setVsyncTracking(enabled && mode == 1);
         synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
     }
 
-    /** srcFps, outFps, gpuMs, addedLatencyMs, generatedPerFrame, state (0 off,1 on,2 n/a,3 paused). */
+    /**
+     * srcFps, outFps, gpuMs, addedLatencyMs, generatedPerFrame,
+     * state (0 off, 1 on, 2 n/a, 3 paused, 4 on with lowered quality), quality in use.
+     */
     public float[] getFrameGenStats() {
         synchronized (lock) {
             if (nativeHandle != 0) return nativeGetFrameGenStats(nativeHandle);
@@ -751,10 +775,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         if (cap <= 0) return fpsLimit;
         return fpsLimit > 0 ? Math.min(fpsLimit, cap) : cap;
     }
-    public void setFpsLimit(int limit) {
-        this.fpsLimit = Math.max(0, Math.min(1000, limit));
-        if (pendingFrameGen) synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
-    }
+    public void setFpsLimit(int limit) { this.fpsLimit = Math.max(0, Math.min(1000, limit)); }
     public void setPipMode(boolean pip) { inPipMode = pip; }
     public int getSurfaceWidth() { return surfaceWidth; }
     public int getSurfaceHeight() { return surfaceHeight; }
