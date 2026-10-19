@@ -32,7 +32,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.SearchView;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
@@ -298,26 +297,10 @@ public class ShortcutsFragment extends Fragment {
         viewItem.setIcon(R.drawable.ui_ic_view);
         viewItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
-        MenuItem searchItem = menu.add(0, MENU_SEARCH, 1, "Search");
-        searchItem.setIcon(R.drawable.ui_ic_search);
-        searchItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS |
-                MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW);
-        SearchView searchView = new SearchView(requireContext());
-        searchView.setQueryHint("Search games");
-        searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
-            @Override
-            public boolean onQueryTextSubmit(String query) {
-                if (libraryController != null) libraryController.setSearchQuery(query);
-                return true;
-            }
-
-            @Override
-            public boolean onQueryTextChange(String query) {
-                if (libraryController != null) libraryController.setSearchQuery(query);
-                return true;
-            }
-        });
-        searchItem.setActionView(searchView);
+        // Same behavior as the magnifier in landscape: it scans for games.
+        MenuItem scanItem = menu.add(0, MENU_SEARCH, 1, getString(R.string.scan_games));
+        scanItem.setIcon(R.drawable.ui_ic_search);
+        scanItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
         MenuItem addItem = menu.add(0, MENU_FILE_MANAGER, 2, "Open File Manager");
         addItem.setIcon(R.drawable.ui_ic_add);
@@ -354,6 +337,10 @@ public class ShortcutsFragment extends Fragment {
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == MENU_VIEW_MODE) {
             setGridView(!isGridView);
+            return true;
+        }
+        if (item.getItemId() == MENU_SEARCH) {
+            launchScanGames();
             return true;
         }
         if (item.getItemId() == MENU_FILE_MANAGER) {

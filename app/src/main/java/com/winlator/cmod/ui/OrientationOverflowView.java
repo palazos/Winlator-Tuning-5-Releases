@@ -108,10 +108,6 @@ public final class OrientationOverflowView extends AppCompatImageButton {
                 .findFragmentById(R.id.FLFragmentContainer);
         if (current instanceof ShortcutsFragment && ((ShortcutsFragment) current).hasShortcuts()) {
             ShortcutsFragment library = (ShortcutsFragment) current;
-            content.addView(createBaseRow(getContext().getString(R.string.scan_games), v -> {
-                popup.dismiss();
-                library.launchScanGames();
-            }));
             content.addView(createBaseRow(getContext().getString(R.string.remove_all_shortcuts), v -> {
                 popup.dismiss();
                 library.confirmRemoveAllShortcuts();
