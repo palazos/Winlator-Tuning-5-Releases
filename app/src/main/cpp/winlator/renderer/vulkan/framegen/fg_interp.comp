@@ -35,12 +35,41 @@ vec3 fetchPixel(sampler2D tex, vec2 uv) {
     return texelFetch(tex, p, 0).rgb;
 }
 
+// Largest per-channel change of a pixel between the two real frames.
+float pixelChange(ivec2 p) {
+    p = clamp(p, ivec2(0), ivec2(pc.outSize) - 1);
+    vec3 d = abs(texelFetch(prevTex, p, 0).rgb - texelFetch(curTex, p, 0).rgb);
+    return max(d.r, max(d.g, d.b));
+}
+
+// Pixels identical in both frames while the area around them moves as a whole
+// are overlays (HUD, crosshair, subtitles): warping them along the background
+// vector drags them. An isolated vector over a static area is a small moving
+// object instead, and still gets warped so it does not vanish between frames.
+const float kOverlayChange = 3.0 / 255.0;
+bool isOverlay(ivec2 gid, vec2 fpos, vec2 v) {
+    if (pixelChange(gid + ivec2( 1, 0)) > kOverlayChange ||
+        pixelChange(gid + ivec2(-1, 0)) > kOverlayChange ||
+        pixelChange(gid + ivec2( 0, 1)) > kOverlayChange ||
+        pixelChange(gid + ivec2( 0,-1)) > kOverlayChange) return false;
+    const float r = 6.0;
+    float tol = 0.5 * length(v) + 1.0;
+    vec2 o[4] = vec2[](vec2(r, 0.0), vec2(-r, 0.0), vec2(0.0, r), vec2(0.0, -r));
+    for (int i = 0; i < 4; ++i)
+        if (length(fetchVec(fpos + o[i]).rg - v) > tol) return false;
+    return true;
+}
+
 void main() {
     ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(gid, ivec2(pc.outSize)))) return;
 
     vec2 uv = (vec2(gid) + 0.5) / pc.outSize;
-    vec3 hold = pc.t < 0.5 ? texelFetch(prevTex, gid, 0).rgb : texelFetch(curTex, gid, 0).rgb;
+    vec3 p0 = texelFetch(prevTex, gid, 0).rgb;
+    vec3 c0 = texelFetch(curTex, gid, 0).rgb;
+    vec3 hold = pc.t < 0.5 ? p0 : c0;
+    vec3 d0 = abs(p0 - c0);
+    bool unchanged = max(d0.r, max(d0.g, d0.b)) <= kOverlayChange;
 
     if (texelFetch(scdTex, ivec2(0), 0).b > 0.5) {
         imageStore(outImg, gid, vec4(hold, 1.0));
@@ -51,7 +80,7 @@ void main() {
     // land on the right trajectory for other phases.
     vec2 fpos = uv * pc.fieldSize;
     vec4 f = fetchVec(fpos);
-    if (dot(f.rg, f.rg) < pc.staticTh * pc.staticTh) {
+    if (dot(f.rg, f.rg) < pc.staticTh * pc.staticTh || (unchanged && isOverlay(gid, fpos, f.rg))) {
         imageStore(outImg, gid, vec4(hold, 1.0));
         return;
     }
