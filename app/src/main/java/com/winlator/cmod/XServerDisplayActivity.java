@@ -2158,18 +2158,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final Runnable[] poll = new Runnable[1];
         poll[0] = () -> {
             if (!tvStats.isAttachedToWindow()) return;
-            if (sw.isChecked() && tvStats.isShown()) {
+            if (sw.isChecked() && (details != null ? details.isShown() : tvStats.isShown())) {
                 float[] s = vkRenderer.getFrameGenStats();
                 int state = s.length > 5 ? (int) s[5] : 0;
+                // The modern HUD already shows the numbers; keep only notices here.
+                final boolean inHud = modernHud != null && modernHud.isUserEnabled();
                 String text;
                 switch (state) {
                     case 1:
                     case 4:
-                        text = String.format(java.util.Locale.US, "%.0f \u2192 %.0f FPS  |  GPU %.1f ms  |  +%.0f ms",
-                            s[0], s[1], s[2], s[3]);
+                        text = inHud ? "" : String.format(java.util.Locale.US,
+                            "%.0f \u2192 %.0f FPS  |  GPU %.1f ms  |  +%.0f ms", s[0], s[1], s[2], s[3]);
                         if (state == 4 && s.length > 6) {
                             int q = Math.max(0, Math.min(FRAME_GEN_QUALITY.length - 1, (int) s[6]));
-                            text += "\nGPU busy: motion quality " + FRAME_GEN_QUALITY[q];
+                            text += (text.isEmpty() ? "" : "\n") + "GPU busy: motion quality " + FRAME_GEN_QUALITY[q];
                         }
                         break;
                     case 2: text = "Unavailable on this GPU"; break;
@@ -2177,6 +2179,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     default: text = "Waiting for frames..."; break;
                 }
                 tvStats.setText(text);
+                tvStats.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
             }
             tvStats.postDelayed(poll[0], 500);
         };

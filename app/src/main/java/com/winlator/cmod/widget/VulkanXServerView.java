@@ -767,8 +767,10 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
 
     public void setFpsWindowId(int id) { fpsWindowId = id; }
     public void setFrameRating(Object fr) {
-        if (fr instanceof WinlatorHUD) hudRef = (WinlatorHUD) fr;
-        else if (fr instanceof FrameRating) classicHudRef = (FrameRating) fr;
+        if (fr instanceof WinlatorHUD) {
+            hudRef = (WinlatorHUD) fr;
+            hudRef.setFrameGenSource(() -> pendingFrameGen ? getFrameGenStats() : null);
+        } else if (fr instanceof FrameRating) classicHudRef = (FrameRating) fr;
     }
     public int getFpsLimit() {
         int cap = frameGenSourceCap;
