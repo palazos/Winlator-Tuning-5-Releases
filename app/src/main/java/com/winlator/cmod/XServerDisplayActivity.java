@@ -2072,7 +2072,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         setupSidebarFrameGen(vkRenderer);
     }
 
-    private static final String[] FRAME_GEN_MODES = {"Power Saver", "Performance"};
+    private static final String[] FRAME_GEN_MODES = {"Fixed", "Dynamic"};
     private static final String[] FRAME_GEN_QUALITY = {"Low", "Medium", "High"};
 
     // Frame generation follows the shortcut when launched from one, otherwise the container.

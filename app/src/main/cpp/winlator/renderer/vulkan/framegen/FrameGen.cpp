@@ -23,7 +23,9 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr int      kRing        = 3;   // prev / cur / spare scene images
+// prev / cur plus two spares, so a real frame still queued for display is not
+// overwritten by the next capture when Performance holds content for long.
+constexpr int      kRing        = 4;
 constexpr int      kMaxLevels   = 6;
 // A 30 fps source on a 120 Hz display needs three; one more absorbs a late frame.
 constexpr int      kMaxGen      = 4;
@@ -40,6 +42,17 @@ constexpr double   kQueueMs     = 1.0;
 // shown instead of an interpolated one: sharper, at a small timing error.
 constexpr double   kSnap        = 0.2;
 constexpr double   kMaxHoldMs   = 100.0;
+// Performance content clock: share of the phase error corrected per frame, and
+// of it fed into the interval. Low values keep paired arrivals from bending motion.
+constexpr double   kClockPhase  = 0.2;
+constexpr double   kClockRate   = 0.02;
+// The delay covers this share of the frames of the last kLateWindowMs. A frame
+// later than kHitchIntervals clock intervals is a hitch of the game itself:
+// covering it would add its whole length as latency to every frame.
+constexpr int      kLateSamples = 64;
+constexpr double   kLateWindowMs = 2000.0;
+constexpr double   kLateShare   = 0.9;
+constexpr double   kHitchIntervals = 2.0;
 
 // Minimum share of the screen a window must cover to count as "the game".
 constexpr float kContentAreaShare = 0.10f;
@@ -161,11 +174,25 @@ struct FrameGenState {
 
     // Ring and timing
     int  prevSlot = -1, curSlot = -1;
+    uint64_t slotUse[kRing] = {}, slotClock = 0;
     bool pyrValid[kRing] = {};
     uint64_t lastSerial = 0;
     bool haveArrival = false;
-    Clock::time_point lastArrival, prevArrival;
+    Clock::time_point lastArrival;
     double intervalMs = 0.0, intervalDev = 0.0;
+    // Performance: games often deliver frames in uneven bursts while their
+    // content advances evenly, so each frame gets a content time on a smoothed
+    // clock instead of its arrival time. A frame's lateness is the gap between
+    // its arrival and the content time of the frame before it, i.e. how far
+    // behind the display has to run for it to be in time; lateMs is the
+    // kLateShare quantile of recent ones.
+    Clock::time_point contentTime{}, prevContentTime{};
+    double clockIvMs = 0.0, lateMs = 0.0;
+    bool   haveClock = false, hitchFrame = false;
+    int    hitchRun = 0;
+    double lateHist[kLateSamples] = {};
+    Clock::time_point lateAt[kLateSamples] = {};
+    int    lateCount = 0, lateHead = 0;
     int    intervalSamples = 0;
     int    kApplied = -1, kVotes = 0;
     // Performance: each vsync shows the content of holdMs before it. vsLast is
@@ -177,7 +204,7 @@ struct FrameGenState {
     bool   haveVsLast = false, vsyncPlanned = false, haveHold = false;
     double holdMs = 0.0;
     uint32_t perfPlans = 0, perfGens = 0, perfReals = 0, perfDrops = 0, perfHoles = 0;
-    uint32_t perfEvicts = 0, perfBlocks = 0;
+    uint32_t perfEvicts = 0, perfBlocks = 0, perfHitches = 0;
     double   perfIvMin = 1e9, perfIvMax = 0.0;
     double gpuMsEma = 0.0;
     double stageMs[kStamps - 1] = {};  // pyramid, motion + scene cut, select, interp + copies
@@ -244,7 +271,9 @@ struct FrameGenState {
     void waitFence(VulkanRendererContext* c, VkFence fence);
     void collectGpuTime(VulkanRendererContext* c, int slot);
     int  planPhases(double intervalNow, Clock::time_point arrival, float* phases);
-    int  planVsync(double intervalNow, Clock::time_point arrival, float* phases);
+    int  planVsync(float* phases);
+    void updateContentClock(Clock::time_point arrival);
+    double lateQuantile(Clock::time_point now) const;
     double vsyncPeriodMs() const { return 1000.0 / std::max(10.0f, targetHz.load()); }
     // Presents go out right after the latch of the vsync before their own: the
     // game keeps the GPU busy, and the compose pass queues behind its work.
@@ -266,9 +295,21 @@ struct FrameGenState {
         return base + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(n * p));
     }
     void noteQueued(Clock::time_point planned);
+    // A spare no queued present still shows, else the least recently written one.
     int  pickSlot() const {
-        for (int i = 0; i < kRing; ++i) if (i != prevSlot && i != curSlot) return i;
-        return 0;
+        int best = 0;
+        bool bestQueued = true;
+        for (int i = 0; i < kRing; ++i) {
+            if (i == prevSlot || i == curSlot) continue;
+            const bool queued = std::any_of(outQueue.begin(), outQueue.end(),
+                                            [&](const VsOut& o) { return o.ds == composeScene[i]; });
+            if (best == prevSlot || best == curSlot || (bestQueued && !queued) ||
+                (queued == bestQueued && slotUse[i] < slotUse[best])) {
+                best = i;
+                bestQueued = queued;
+            }
+        }
+        return best;
     }
     // Window textures alias the game's buffers, which it reuses soon after the
     // next present; pacing must not hold off sampling a newer frame. Returns false
@@ -663,13 +704,17 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     }
     c->endOneTime(cb);
 
+    // Per slot: pyramid + compose; per ordered pair: search/prop per level, select, interp per gen image.
+    constexpr uint32_t kSets = kRing * (kMaxLevels + 1) +
+                               kRing * (kRing - 1) * (2 * kMaxLevels + 1 + kGenImages) +
+                               kGenImages + 16;
     VkDescriptorPoolSize sizes[2] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 256 * 4},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 256},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSets * 4},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kSets * 2},
     };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pci.maxSets = 256;
+    pci.maxSets = kSets;
     pci.poolSizeCount = 2;
     pci.pPoolSizes = sizes;
     if (vk.CreateDescriptorPool(c->device, &pci, nullptr, &pool) != VK_SUCCESS) return false;
@@ -827,6 +872,7 @@ bool FrameGenState::activate(VulkanRendererContext* c) {
     std::memset(slotSerial, 0, sizeof(slotSerial));
     lastSerial = contentSerial.load();
     haveArrival = false;
+    haveClock = false;
     intervalMs = 0.0;
     intervalSamples = 0;
     kApplied = -1;
@@ -1259,7 +1305,7 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
     // While paused, run one frame in a while to learn whether the GPU recovered.
     if (overloaded && (newFrameCount % 24) != 0) return 0;
 
-    if (m == 1) return planVsync(intervalNow, arrival, phases);
+    if (m == 1) return planVsync(phases);
     phases[0] = 0.5f;
     return 1;
 }
@@ -1267,14 +1313,14 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
 // Every vsync shows the content of holdMs before it, interpolated between the
 // last two real frames, so motion advances by exactly one refresh per vsync.
 // A frame covers the vsyncs whose content time falls between the previous
-// arrival and its own, so consecutive frames tile the timeline without gaps.
-// holdMs follows the source interval plus its jitter: a frame later than that
-// leaves vsyncs without new content, and the delay restarts from it.
-int FrameGenState::planVsync(double intervalNow, Clock::time_point arrival, float* phases) {
+// frame's content time and its own, so consecutive frames tile the timeline.
+// holdMs follows the usual lateness against the content clock: a frame later
+// than that leaves vsyncs on the previous image.
+int FrameGenState::planVsync(float* phases) {
     plan.clear();
     Clock::time_point base;
-    if (!vsyncBase(base)) return 0;
-    const double span = msBetween(prevArrival, arrival);
+    if (!haveClock || !vsyncBase(base)) return 0;
+    const double span = msBetween(prevContentTime, contentTime);
     if (span < 0.5) return 0;
     const double p = vsyncPeriodMs();
     const double lead = presentLeadMs();
@@ -1282,7 +1328,7 @@ int FrameGenState::planVsync(double intervalNow, Clock::time_point arrival, floa
         return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(v));
     };
 
-    const double late = std::min(intervalNow + 2.0 * intervalDev, 2.0 * intervalNow);
+    const double late = std::min(lateMs, kHitchIntervals * clockIvMs);
     const double target = std::min(late + lead + kQueueMs, kMaxHoldMs);
     // Changing the delay changes the apparent speed; grow fast, shrink slowly.
     if (!haveHold) holdMs = target;
@@ -1299,17 +1345,14 @@ int FrameGenState::planVsync(double intervalNow, Clock::time_point arrival, floa
             reachable = false;
         }
     }
-    // Only a frame too late for its own vsyncs moves the delay; one that comes
-    // early just has nothing left to cover.
-    if (reachable && msBetween(arrival, first) > holdMs) {
-        holdMs = std::min(msBetween(arrival, first), kMaxHoldMs);
-        ++perfHoles;
-    }
+    // A frame too late for all its vsyncs leaves them on the previous image; the
+    // delay only follows the quantile, so rare late frames do not raise it.
+    if (reachable && !hitchFrame && msBetween(contentTime, first) > holdMs) ++perfHoles;
     haveHold = true;
 
     int k = 0;
     for (auto slot = first; (int)plan.size() <= kMaxGen; slot += ms(p)) {
-        const double c = msBetween(arrival, slot) - holdMs;  // <= 0 up to this frame
+        const double c = msBetween(contentTime, slot) - holdMs;  // <= 0 up to this frame
         if (c > 1e-3) break;
         const double t = std::clamp(1.0 + c / span, 0.05, 1.0);
         if (t >= 1.0 - kSnap) {
@@ -1326,6 +1369,77 @@ int FrameGenState::planVsync(double intervalNow, Clock::time_point arrival, floa
     const double added = std::max(0.0, holdMs - 0.5 * p - kLatchMs);
     latencyEma = latencyEma > 0.0 ? latencyEma * 0.85 + added * 0.15 : added;
     return k;
+}
+
+// Phase-locked loop on arrivals: the clock runs at its own interval and is
+// nudged toward each arrival, so bursts average out while a real change of
+// frame rate is followed within a few frames. A hitch re-anchors the phase
+// without being learned; several in a row mean the game slowed down for real.
+void FrameGenState::updateContentClock(Clock::time_point arrival) {
+    auto ms = [](double v) {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(v));
+    };
+    prevContentTime = contentTime;
+    hitchFrame = false;
+    if (intervalMs <= 0.0) {
+        contentTime = arrival;
+        haveClock = false;
+        lateCount = 0;
+        return;
+    }
+    if (!haveClock) {
+        contentTime = arrival;
+        clockIvMs = intervalMs;
+        lateMs = intervalMs;
+        hitchRun = 0;
+        haveClock = true;
+        return;
+    }
+    const auto predicted = contentTime + ms(clockIvMs);
+    const double err = msBetween(predicted, arrival);
+    if (err > (kHitchIntervals - 1.0) * clockIvMs) {
+        contentTime = arrival;
+        if (++hitchRun >= 3) {
+            clockIvMs = intervalMs;
+            hitchRun = 0;
+        } else {
+            hitchFrame = true;
+            ++perfHitches;
+        }
+        lateMs = lateQuantile(arrival);
+        return;
+    }
+    hitchRun = 0;
+    if (err < -2.0 * clockIvMs) {
+        contentTime = arrival;
+        clockIvMs = intervalMs;
+        lateMs = lateQuantile(arrival);
+        return;
+    }
+    clockIvMs = std::clamp(clockIvMs + kClockRate * err, 0.5 * intervalMs, 2.0 * intervalMs);
+    contentTime = predicted + ms(kClockPhase * err);
+    if (msBetween(prevContentTime, contentTime) < 0.25 * clockIvMs)
+        contentTime = prevContentTime + ms(0.25 * clockIvMs);
+
+    lateHist[lateHead] = msBetween(prevContentTime, arrival);
+    lateAt[lateHead] = arrival;
+    lateHead = (lateHead + 1) % kLateSamples;
+    lateCount = std::min(lateCount + 1, kLateSamples);
+    lateMs = lateQuantile(arrival);
+}
+
+double FrameGenState::lateQuantile(Clock::time_point now) const {
+    double v[kLateSamples];
+    int n = 0;
+    for (int i = 0; i < lateCount; ++i) {
+        const int idx = (lateHead - 1 - i + kLateSamples) % kLateSamples;
+        if (msBetween(lateAt[idx], now) > kLateWindowMs) break;
+        v[n++] = lateHist[idx];
+    }
+    if (n == 0) return clockIvMs;
+    const int k = std::clamp((int)std::ceil(kLateShare * n) - 1, 0, n - 1);
+    std::nth_element(v, v + k, v + n);
+    return v[k];
 }
 
 void FrameGenState::noteQueued(Clock::time_point planned) {
@@ -1356,14 +1470,14 @@ void FrameGenState::publishStats(bool force, int state) {
     }
     if (mode.load() == 1 && (state == 1 || state == 3 || state == 4)) {
         FG_LOGI("perf: state %d src %.1f out %.1f hz %.0f plans %u gen %u real %u drop %u "
-                "evict %u block %u hole %u hold %.1fms iv %.1f dev %.1f [%.1f..%.1f] gpu %.1fms "
-                "(pyr %.2f me %.2f sel %.2f int %.2f) lat %.1fms q %d",
+                "evict %u block %u hole %u hitch %u hold %.1fms iv %.1f dev %.1f [%.1f..%.1f] clk %.1f "
+                "late %.1f gpu %.1fms (pyr %.2f me %.2f sel %.2f int %.2f) lat %.1fms q %d",
                 state, stats.srcFps, stats.outFps, (double)targetHz.load(), perfPlans, perfGens,
-                perfReals, perfDrops, perfEvicts, perfBlocks, perfHoles, holdMs, intervalMs,
-                intervalDev, perfIvMin < 1e8 ? perfIvMin : 0.0, perfIvMax, gpuMsEma,
+                perfReals, perfDrops, perfEvicts, perfBlocks, perfHoles, perfHitches, holdMs, intervalMs,
+                intervalDev, perfIvMin < 1e8 ? perfIvMin : 0.0, perfIvMax, clockIvMs, lateMs, gpuMsEma,
                 stageMs[0], stageMs[1], stageMs[2], stageMs[3], latencyEma, appliedQuality);
     }
-    perfPlans = perfGens = perfReals = perfDrops = perfHoles = perfEvicts = perfBlocks = 0;
+    perfPlans = perfGens = perfReals = perfDrops = perfHoles = perfEvicts = perfBlocks = perfHitches = 0;
     perfIvMin = 1e9;
     perfIvMax = 0.0;
     stats.gpuMs = (float)gpuMsEma;
@@ -1401,6 +1515,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         }
         std::memset(slotSerial, 0, sizeof(slotSerial));
         haveArrival = false;
+        haveClock = false;
         intervalSamples = 0;
     }
 
@@ -1419,6 +1534,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         return true;
 
     const int slot = pickSlot();
+    slotUse[slot] = ++slotClock;
     {
         const size_t before = outQueue.size();
         outQueue.erase(std::remove_if(outQueue.begin(), outQueue.end(),
@@ -1517,9 +1633,9 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
                 ++intervalSamples;
             }
         }
-        prevArrival = lastArrival;
         lastArrival = arrival;
         haveArrival = true;
+        updateContentClock(arrival);
         ++srcCount;
         ++newFrameCount;
     }
