@@ -369,10 +369,11 @@ Java_com_winlator_cmod_widget_VulkanXServerView_nativeGetSwapchainSize(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_VulkanXServerView_nativeSetFrameGen(
-    JNIEnv*, jobject, jlong handle, jboolean enabled, jint mode, jint quality, jfloat targetHz)
+    JNIEnv*, jobject, jlong handle, jboolean enabled, jint mode, jint quality, jint multiplier,
+    jfloat targetHz)
 {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) VulkanRendererFrameGenConfigure(r, enabled == JNI_TRUE, mode, quality, targetHz);
+    if (r) VulkanRendererFrameGenConfigure(r, enabled == JNI_TRUE, mode, quality, multiplier, targetHz);
 }
 
 extern "C" JNIEXPORT void JNICALL

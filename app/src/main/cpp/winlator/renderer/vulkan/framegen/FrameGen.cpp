@@ -122,6 +122,7 @@ struct FrameGenState {
     std::atomic<bool>     enabled{false};
     std::atomic<int>      mode{0};      // 0 power saver, 1 performance
     std::atomic<int>      quality{1};   // motion estimation detail: 0 low, 1 medium, 2 high
+    std::atomic<int>      multiplier{2};  // power saver: output frames per real frame
     std::atomic<float>    targetHz{60.f};  // display refresh rate
     std::atomic<uint64_t> contentSerial{0};
     std::atomic<bool>     reconfigure{false};
@@ -1428,7 +1429,8 @@ bool FrameGenState::presentCompose(VulkanRendererContext* c, VkDescriptorSet ds,
 // ---------------------------------------------------------------------------
 
 // Fills phases (0,1) of the generated frames to show for this source interval.
-// Power saver doubles a source the Java side caps at half the refresh.
+// Power saver multiplies (x2 or x3) a source the Java side caps at that share
+// of the refresh.
 // Performance leaves the game alone and only fills the refreshes that would
 // otherwise repeat a frame (see renderDynamic); it only uses the on/off answer.
 int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, float* phases) {
@@ -1438,7 +1440,11 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
     const int m = mode.load();
 
     int want = 0;
-    if (m == 0) want = ratio >= 2.0 / 1.08 ? 1 : 0;
+    if (m == 0) {
+        // As many frames as fit in the refresh, up to the chosen multiplier.
+        for (int n = multiplier.load(); n >= 2 && want == 0; --n)
+            if (ratio >= n / 1.08) want = n - 1;
+    }
     else if (kApplied == 1) want = src < kDynOffRatio * hz ? 1 : 0;
     else want = src < kDynOnRatio * hz ? 1 : 0;
 
@@ -1476,8 +1482,8 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
     // While paused, run one frame in a while to learn whether the GPU recovered.
     if (overloaded && (newFrameCount % 24) != 0) return 0;
 
-    phases[0] = 0.5f;
-    return 1;
+    for (int j = 0; j < plan; ++j) phases[j] = (float)(j + 1) / (float)(plan + 1);
+    return plan;
 }
 
 // Phase-locked loop on arrivals: the clock runs at the mean arrival interval and
@@ -2095,11 +2101,12 @@ void VulkanRendererFrameGenNoteContent(VulkanRendererContext* c, int w, int h) {
 }
 
 void VulkanRendererFrameGenConfigure(VulkanRendererContext* c, bool enabled, int mode, int quality,
-                                     float targetHz) {
+                                     int multiplier, float targetHz) {
     if (!c) return;
     FrameGenState* st = ensureState(c);
     st->mode.store(std::clamp(mode, 0, 1));
     st->quality.store(std::clamp(quality, 0, 2));
+    st->multiplier.store(std::clamp(multiplier, 2, 3));
     st->targetHz.store(targetHz > 1.f ? targetHz : 60.f);
     if (enabled && !st->enabled.load()) st->failed = false;
     st->enabled.store(enabled);

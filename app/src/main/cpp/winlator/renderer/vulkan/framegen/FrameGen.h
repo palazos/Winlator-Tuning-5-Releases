@@ -38,8 +38,9 @@ bool VulkanRendererFrameGenRender(VulkanRendererContext* ctx);
 // Called whenever a window receives new pixels.
 void VulkanRendererFrameGenNoteContent(VulkanRendererContext* ctx, int width, int height);
 
+// multiplier: output frames per real frame in power saver mode (2 or 3).
 void VulkanRendererFrameGenConfigure(VulkanRendererContext* ctx, bool enabled, int mode,
-                                     int quality, float targetHz);
+                                     int quality, int multiplier, float targetHz);
 FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* ctx);
 
 // Display vsync timestamp (CLOCK_MONOTONIC ns, as given by Choreographer).

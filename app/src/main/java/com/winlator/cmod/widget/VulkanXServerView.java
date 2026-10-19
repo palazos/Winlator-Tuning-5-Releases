@@ -74,6 +74,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private boolean pendingFrameGen       = false;
     private int     pendingFrameGenMode   = 0;
     private int     pendingFrameGenQuality = 1;
+    private int     pendingFrameGenMultiplier = 2;
     private WinlatorHUD hudRef = null;
     private FrameRating classicHudRef = null;
     private volatile int fpsWindowId = -1;
@@ -156,7 +157,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private native void nativeSetPresentMode(long handle, int mode);
     private native int[] nativeGetSupportedPresentModes(long handle);
     private native void nativeSetFrameGen(long handle, boolean enabled, int mode, int quality,
-                                          float targetHz);
+                                          int multiplier, float targetHz);
     private native float[] nativeGetFrameGenStats(long handle);
     @FastNative private static native void nativeNoteVsync(long frameTimeNanos);
 
@@ -682,12 +683,12 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private void applyFrameGen() {
         updateFrameGenSourceCap();
         nativeSetFrameGen(nativeHandle, pendingFrameGen, pendingFrameGenMode,
-            pendingFrameGenQuality, displayRefreshRate());
+            pendingFrameGenQuality, pendingFrameGenMultiplier, displayRefreshRate());
     }
 
     private void updateFrameGenSourceCap() {
         frameGenSourceCap = pendingFrameGen && pendingFrameGenMode == 0
-            ? Math.round(displayRefreshRate() / 2f) : 0;
+            ? Math.round(displayRefreshRate() / pendingFrameGenMultiplier) : 0;
     }
 
     private void setVsyncTracking(boolean on) {
@@ -701,14 +702,16 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     }
 
     /**
-     * @param mode    0 power saver (game capped at half the refresh, then doubled),
-     *                1 performance (game uncapped, only refreshes it would miss get generated)
-     * @param quality 0 low, 1 medium, 2 high (motion estimation detail)
+     * @param mode       0 power saver (game capped at refresh / multiplier, then multiplied),
+     *                   1 performance (game uncapped, only refreshes it would miss get generated)
+     * @param quality    0 low, 1 medium, 2 high (motion estimation detail)
+     * @param multiplier power saver only: 2 or 3 output frames per real frame
      */
-    public void setFrameGen(boolean enabled, int mode, int quality) {
+    public void setFrameGen(boolean enabled, int mode, int quality, int multiplier) {
         pendingFrameGen = enabled;
         pendingFrameGenMode = mode;
         pendingFrameGenQuality = quality;
+        pendingFrameGenMultiplier = Math.max(2, Math.min(3, multiplier));
         updateFrameGenSourceCap();
         setVsyncTracking(enabled && mode == 1);
         synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }

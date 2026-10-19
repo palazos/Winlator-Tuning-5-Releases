@@ -398,6 +398,32 @@
                                 android:layout_height="36dp"
                                 android:background="@android:color/transparent" />
                         </LinearLayout>
+                        <TextView
+                            android:id="@+id/TVFrameGenModeInfo"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
+                            android:textColor="#99FFFFFF"
+                            android:textSize="12sp" />
+                        <LinearLayout
+                            android:id="@+id/LLFrameGenMultiplier"
+                            android:layout_width="match_parent"
+                            android:layout_height="42dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Multiplier"
+                                android:textColor="#0055ff"
+                                android:textSize="13sp" />
+                            <Spinner
+                                android:id="@+id/SPFrameGenMultiplier"
+                                android:layout_width="130dp"
+                                android:layout_height="36dp"
+                                android:background="@android:color/transparent" />
+                        </LinearLayout>
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="42dp"

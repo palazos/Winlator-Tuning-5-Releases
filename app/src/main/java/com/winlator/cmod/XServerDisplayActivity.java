@@ -2073,6 +2073,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private static final String[] FRAME_GEN_MODES = {"Fixed", "Dynamic"};
+    private static final String[] FRAME_GEN_MODE_INFO = {
+        "Caps the game at 1/2 (X2) or 1/3 (X3) of the refresh rate and generates the rest. Saves power.",
+        "The game runs uncapped and only the missing frames up to the refresh rate are generated. Uses more power."
+    };
+    private static final String[] FRAME_GEN_MULTIPLIERS = {"X2", "X3"};
     private static final String[] FRAME_GEN_QUALITY = {"Low", "Medium", "High"};
 
     // Frame generation follows the shortcut when launched from one, otherwise the container.
@@ -2112,12 +2117,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final View details = findViewById(R.id.LLFrameGenDetails);
         final Switch sw = findViewById(R.id.SWFrameGen);
         final Spinner spMode = findViewById(R.id.SPFrameGenMode);
+        final Spinner spMultiplier = findViewById(R.id.SPFrameGenMultiplier);
+        final View multiplierRow = findViewById(R.id.LLFrameGenMultiplier);
+        final TextView tvModeInfo = findViewById(R.id.TVFrameGenModeInfo);
         final Spinner spQuality = findViewById(R.id.SPFrameGenQuality);
         final TextView tvStats = findViewById(R.id.TVFrameGenStats);
-        if (sw == null || spMode == null || spQuality == null) return;
+        if (sw == null || spMode == null || spMultiplier == null || spQuality == null) return;
 
-        String[][] labels = {FRAME_GEN_MODES, FRAME_GEN_QUALITY};
-        Spinner[] spinners = {spMode, spQuality};
+        String[][] labels = {FRAME_GEN_MODES, FRAME_GEN_MULTIPLIERS, FRAME_GEN_QUALITY};
+        Spinner[] spinners = {spMode, spMultiplier, spQuality};
         for (int i = 0; i < spinners.length; i++) {
             ArrayAdapter<String> a = createSidebarSpinnerAdapter(labels[i]);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -2125,16 +2133,26 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         spMode.setSelection(frameGenInt("graphicsFrameGenMode", 0, FRAME_GEN_MODES.length - 1), false);
+        spMultiplier.setSelection(frameGenInt("graphicsFrameGenMultiplier", 0, FRAME_GEN_MULTIPLIERS.length - 1), false);
         spQuality.setSelection(frameGenInt("graphicsFrameGenMotion", 2, FRAME_GEN_QUALITY.length - 1), false);
         final boolean initial = "1".equals(frameGenGet("graphicsFrameGen", "0"));
         sw.setChecked(initial);
         if (details != null) details.setVisibility(initial ? View.VISIBLE : View.GONE);
 
+        final Runnable updateModeViews = () -> {
+            int mode = spMode.getSelectedItemPosition();
+            if (tvModeInfo != null) tvModeInfo.setText(FRAME_GEN_MODE_INFO[Math.max(0, Math.min(1, mode))]);
+            if (multiplierRow != null) multiplierRow.setVisibility(mode == 0 ? View.VISIBLE : View.GONE);
+        };
+        updateModeViews.run();
+
         final Runnable apply = () -> vkRenderer.setFrameGen(sw.isChecked(),
-            spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition());
+            spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition(),
+            spMultiplier.getSelectedItemPosition() + 2);
         final Runnable persist = () -> {
             frameGenPut("graphicsFrameGen", sw.isChecked() ? "1" : "0");
             frameGenPut("graphicsFrameGenMode", String.valueOf(spMode.getSelectedItemPosition()));
+            frameGenPut("graphicsFrameGenMultiplier", String.valueOf(spMultiplier.getSelectedItemPosition()));
             frameGenPut("graphicsFrameGenMotion", String.valueOf(spQuality.getSelectedItemPosition()));
         };
         apply.run();
@@ -2146,12 +2164,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         });
         AdapterView.OnItemSelectedListener changed = new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                updateModeViews.run();
                 apply.run();
                 persist.run();
             }
             @Override public void onNothingSelected(AdapterView<?> p) {}
         };
         spMode.setOnItemSelectedListener(changed);
+        spMultiplier.setOnItemSelectedListener(changed);
         spQuality.setOnItemSelectedListener(changed);
 
         if (tvStats == null) return;
