@@ -46,12 +46,62 @@ vec4 fetchVecSmooth(vec2 fpos) {
     return mix(smoothV, fetchVec(fpos), smoothstep(0.75, 1.5, spread));
 }
 
-// Warps land on half pixels at mid phases, where bilinear filtering averages
-// neighbours and visibly softens every moving pixel. Snapping both sides the
-// same way keeps the pair aligned and costs at most half a pixel of position.
 vec3 fetchPixel(sampler2D tex, vec2 uv) {
     ivec2 p = clamp(ivec2(floor(uv * pc.outSize)), ivec2(0), ivec2(pc.outSize) - 1);
     return texelFetch(tex, p, 0).rgb;
+}
+
+// Warps land between pixels. Nearest sampling duplicates and skips pixels along
+// moving edges (the staircase in motion trails) and bilinear softens them;
+// Catmull-Rom (5 bilinear taps) keeps them sharp and is exact on whole pixels.
+vec3 sampleSharp(sampler2D tex, vec2 uv) {
+    vec2 pos = uv * pc.outSize;
+    vec2 tc = floor(pos - 0.5) + 0.5;
+    vec2 f = pos - tc;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 inv = 1.0 / pc.outSize;
+    vec2 t0 = (tc - 1.0) * inv;
+    vec2 t3 = (tc + 2.0) * inv;
+    vec2 t12 = (tc + w2 / w12) * inv;
+    float a = w12.x * w0.y, b = w0.x * w12.y, c = w12.x * w12.y, d = w3.x * w12.y, e = w12.x * w3.y;
+    vec3 r = textureLod(tex, vec2(t12.x, t0.y), 0.0).rgb * a
+           + textureLod(tex, vec2(t0.x, t12.y), 0.0).rgb * b
+           + textureLod(tex, t12, 0.0).rgb * c
+           + textureLod(tex, vec2(t3.x, t12.y), 0.0).rgb * d
+           + textureLod(tex, vec2(t12.x, t3.y), 0.0).rgb * e;
+    return clamp(r / (a + b + c + d + e), 0.0, 1.0);
+}
+
+// Across a motion edge one field texel covers several output pixels, so the
+// nearest vector moves them as a block. Each pixel instead takes the
+// neighbouring vector whose two warped samples agree best.
+vec4 pickVec(vec2 fpos, vec2 uv) {
+    vec2 q = fpos - 0.5;
+    ivec2 b = ivec2(floor(q));
+    ivec2 hi = ivec2(pc.fieldSize) - 1;
+    vec4 cand[4];
+    cand[0] = texelFetch(vecTex, clamp(b, ivec2(0), hi), 0);
+    cand[1] = texelFetch(vecTex, clamp(b + ivec2(1, 0), ivec2(0), hi), 0);
+    cand[2] = texelFetch(vecTex, clamp(b + ivec2(0, 1), ivec2(0), hi), 0);
+    cand[3] = texelFetch(vecTex, clamp(b + ivec2(1, 1), ivec2(0), hi), 0);
+    float spread = max(max(length(cand[0].rg - cand[3].rg), length(cand[1].rg - cand[2].rg)),
+                       max(length(cand[0].rg - cand[1].rg), length(cand[0].rg - cand[2].rg)));
+    vec4 smoothV = fetchVecSmooth(fpos);
+    if (spread < 0.75) return smoothV;
+    vec4 best = smoothV;
+    float bestCost = 1e9;
+    for (int i = 0; i < 5; ++i) {
+        vec4 v = i < 4 ? cand[i] : smoothV;
+        vec2 vuv = v.rg / pc.fieldSize;
+        vec3 dp = abs(fetchPixel(prevTex, uv - pc.t * vuv) - fetchPixel(curTex, uv + (1.0 - pc.t) * vuv));
+        float cost = dp.r + dp.g + dp.b + 0.5 * v.b;
+        if (cost < bestCost) { bestCost = cost; best = v; }
+    }
+    return best;
 }
 
 // Largest per-channel change of a pixel between the two real frames.
@@ -103,7 +153,8 @@ void main() {
         imageStore(outImg, gid, vec4(hold, 1.0));
         return;
     }
-    if (abs(pc.t - 0.5) > 0.01) f = fetchVecSmooth(fpos - (pc.t - 0.5) * f.rg);
+    if (abs(pc.t - 0.5) > 0.01) fpos -= (pc.t - 0.5) * f.rg;
+    f = pickVec(fpos, uv);
 
     vec2 vuv = f.rg / pc.fieldSize;
     vec2 pUv = uv - pc.t * vuv;
@@ -116,16 +167,16 @@ void main() {
         return;
     }
     if (!pIn) {
-        imageStore(outImg, gid, vec4(fetchPixel(curTex, cUv), 1.0));
+        imageStore(outImg, gid, vec4(sampleSharp(curTex, cUv), 1.0));
         return;
     }
     if (!cIn) {
-        imageStore(outImg, gid, vec4(fetchPixel(prevTex, pUv), 1.0));
+        imageStore(outImg, gid, vec4(sampleSharp(prevTex, pUv), 1.0));
         return;
     }
 
-    vec3 p = fetchPixel(prevTex, pUv);
-    vec3 c = fetchPixel(curTex,  cUv);
+    vec3 p = sampleSharp(prevTex, pUv);
+    vec3 c = sampleSharp(curTex,  cUv);
     vec3 d = abs(p - c);
     float diff = (d.r + d.g + d.b) * (1.0 / 3.0);
     float conf = 1.0 - smoothstep(pc.confLo, pc.confHi, f.b);
