@@ -46,5 +46,8 @@ FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* ctx);
 // Display vsync timestamp (CLOCK_MONOTONIC ns, as given by Choreographer).
 void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs);
 
+// Power saver X3 lifts its source cap while the image is still (loading screens).
+bool VulkanRendererFrameGenSourceUncapped();
+
 // Must run before the device is destroyed.
 void VulkanRendererFrameGenDestroy(VulkanRendererContext* ctx);

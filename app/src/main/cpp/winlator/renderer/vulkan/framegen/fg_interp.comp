@@ -18,6 +18,7 @@ layout(push_constant) uniform PC {
     float confLo;
     float confHi;
     float staticTh; // vectors shorter than this copy the nearer frame; 0 disables
+    float fieldT;   // time the field is anchored at; equals t when estimated for this phase
 } pc;
 
 bool inside(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))); }
@@ -145,15 +146,16 @@ void main() {
         return;
     }
 
-    // The field is sampled at the middle frame; step once along the vector to
-    // land on the right trajectory for other phases.
+    // A field built for this phase already lives at the output pixel. A field
+    // built at another time (the middle one used by Dynamic) has to be stepped
+    // onto this pixel's trajectory; that step has no answer on occlusions.
     vec2 fpos = uv * pc.fieldSize;
     vec4 f = fetchVecSmooth(fpos);
+    if (abs(pc.t - pc.fieldT) > 0.01) fpos -= (pc.t - pc.fieldT) * f.rg;
     if (dot(f.rg, f.rg) < pc.staticTh * pc.staticTh || (unchanged && isOverlay(gid, fpos, f.rg))) {
         imageStore(outImg, gid, vec4(hold, 1.0));
         return;
     }
-    if (abs(pc.t - 0.5) > 0.01) fpos -= (pc.t - 0.5) * f.rg;
     f = pickVec(fpos, uv);
 
     vec2 vuv = f.rg / pc.fieldSize;

@@ -160,6 +160,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                                           int multiplier, float targetHz);
     private native float[] nativeGetFrameGenStats(long handle);
     @FastNative private static native void nativeNoteVsync(long frameTimeNanos);
+    @FastNative private static native boolean nativeFrameGenSourceUncapped();
 
     private native void nativeInitRootWindow(long handle, long rootId, long contentId, int width, int height);
     private native void nativeCreateWindow(long handle, long id, long parentId, long contentId,
@@ -777,7 +778,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     }
     public int getFpsLimit() {
         int cap = frameGenSourceCap;
-        if (cap <= 0) return fpsLimit;
+        if (cap <= 0 || nativeFrameGenSourceUncapped()) return fpsLimit;
         return fpsLimit > 0 ? Math.min(fpsLimit, cap) : cap;
     }
     public void setFpsLimit(int limit) { this.fpsLimit = Math.max(0, Math.min(1000, limit)); }

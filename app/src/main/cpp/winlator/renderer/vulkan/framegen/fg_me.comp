@@ -1,7 +1,7 @@
 #version 450
 // Block motion estimation on one pyramid level, one thread per 8x8 block.
-// Vectors are symmetric around the middle frame, in pixels of this level:
-//   prev(x - v/2)  ~  cur(x + v/2)
+// Vectors are anchored at the phase being generated, in pixels of this level:
+//   prev(x - phase * v)  ~  cur(x + (1 - phase) * v)
 // Candidate based (EPZS / 3DRS style) instead of a blind window search: a few
 // predictors from the coarser level, the previous frame and the neighbors are
 // tested and only the best one is refined. This keeps the field coherent, which
@@ -23,6 +23,7 @@ layout(push_constant) uniform PC {
     vec2  coarseScale; // pixels of this level per pixel of the coarser one
     float tempScale;   // pixels of this level per finest-level pixel
     float lambda;      // cost per pixel of deviation from the reference vector
+    float phase;       // time the field is anchored at, 0.5 = middle frame
 } pc;
 
 const float kBlock = 8.0;
@@ -31,8 +32,8 @@ const float kBlock = 8.0;
 // on pixel corners so each bilinear tap averages a 2x2 footprint.
 float blockCost(vec2 center, vec2 v) {
     vec2 inv = 1.0 / vec2(pc.lvlSize);
-    vec2 a = center - 0.5 * v;
-    vec2 b = center + 0.5 * v;
+    vec2 a = center - pc.phase * v;
+    vec2 b = center + (1.0 - pc.phase) * v;
     float s = 0.0;
     for (int j = 0; j < 6; ++j) {
         for (int i = 0; i < 6; ++i) {

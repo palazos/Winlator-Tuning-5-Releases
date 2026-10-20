@@ -2073,10 +2073,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private static final String[] FRAME_GEN_MODES = {"Fixed", "Dynamic"};
-    private static final String[] FRAME_GEN_MODE_INFO = {
-        "Caps the game at 1/2 (X2) or 1/3 (X3) of the refresh rate and generates the rest. Saves power.",
-        "The game runs uncapped and only the missing frames up to the refresh rate are generated. Uses more power."
-    };
+    private static final String FRAME_GEN_MODE_INFO =
+        "The game runs uncapped and only the missing frames up to the refresh rate are generated. Uses more power.";
     private static final String[] FRAME_GEN_MULTIPLIERS = {"X2", "X3"};
     private static final String[] FRAME_GEN_QUALITY = {"Low", "Medium", "High"};
 
@@ -2141,7 +2139,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         final Runnable updateModeViews = () -> {
             int mode = spMode.getSelectedItemPosition();
-            if (tvModeInfo != null) tvModeInfo.setText(FRAME_GEN_MODE_INFO[Math.max(0, Math.min(1, mode))]);
+            if (tvModeInfo != null) {
+                tvModeInfo.setText(FRAME_GEN_MODE_INFO);
+                tvModeInfo.setVisibility(mode == 1 ? View.VISIBLE : View.GONE);
+            }
             if (multiplierRow != null) multiplierRow.setVisibility(mode == 0 ? View.VISIBLE : View.GONE);
         };
         updateModeViews.run();

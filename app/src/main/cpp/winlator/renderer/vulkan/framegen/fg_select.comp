@@ -16,7 +16,7 @@ layout(push_constant) uniform PC {
     float lambda;   // cost per pixel of deviation from the smooth vector
     float zeroBias; // extra cost for the zero vector
     float coherentTh; // block vectors closer than this skip the full search; 0 disables
-    float pad0;
+    float phase;      // same anchor as the block field; 0.5 = middle
     float pad1;
     float pad2;
 } pc;
@@ -25,8 +25,8 @@ const float kBlock = 8.0;
 
 float pixelCost(vec2 pos, vec2 v) {
     vec2 inv = 1.0 / vec2(pc.lvlSize);
-    vec2 a = pos - 0.5 * v;
-    vec2 b = pos + 0.5 * v;
+    vec2 a = pos - pc.phase * v;
+    vec2 b = pos + (1.0 - pc.phase) * v;
     float s = 0.0;
     for (int j = -1; j <= 1; ++j) {
         for (int i = -1; i <= 1; ++i) {

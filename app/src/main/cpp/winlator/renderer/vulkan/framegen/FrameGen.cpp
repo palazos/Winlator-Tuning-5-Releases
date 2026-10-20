@@ -88,16 +88,26 @@ constexpr double   kHitchIntervals = 2.0;
 constexpr float kContentAreaShare = 0.10f;
 
 std::atomic<int64_t> gVsyncNs{0};
+// Power saver X3: a still image (loading screens, menus) runs uncapped, since
+// some games load per frame and crawl at a third of the refresh. Residuals are
+// the mean motion-compensated luma error of a pair; the gap between the two
+// thresholds keeps a near-still scene from toggling.
+std::atomic<bool> gSourceUncapped{false};
+constexpr double kStillRes    = 0.0005;
+constexpr double kMoveRes     = 0.0015;
+constexpr int    kStillPairs  = 20;    // about a second at the X3 cap
+constexpr double kProbeMs     = 50.0;  // analysis rate while uncapped
 
 struct DownPC   { float ratio; int32_t fromColor; };
-struct MePC     { int32_t size[2]; int32_t mode, flags; float coarseScale[2]; float tempScale, lambda; };
-struct SelPC    { int32_t size[2]; float lambda, zeroBias, coherentTh; float pad[3]; };
-struct InterpPC { float outSize[2]; float fieldSize[2]; float t, confLo, confHi, staticTh; };
+// phase: time between the two frames the field is anchored at (0.5 = middle).
+struct MePC     { int32_t size[2]; int32_t mode, flags; float coarseScale[2]; float tempScale, lambda, phase; };
+struct SelPC    { int32_t size[2]; float lambda, zeroBias, coherentTh, phase; float pad[2]; };
+struct InterpPC { float outSize[2]; float fieldSize[2]; float t, confLo, confHi, staticTh, fieldT; };
 struct ScdPC    { int32_t size[2]; float cutTh, cutRatio; float pad[4]; };
 struct CopyPC   { int32_t unused[2]; };
-constexpr uint32_t kPushSize = 32;
-static_assert(sizeof(MePC) == kPushSize && sizeof(SelPC) == kPushSize &&
-              sizeof(InterpPC) == kPushSize && sizeof(ScdPC) == kPushSize, "push constant size");
+constexpr uint32_t kPushSize = 48;
+static_assert(sizeof(MePC) <= kPushSize && sizeof(SelPC) <= kPushSize &&
+              sizeof(InterpPC) <= kPushSize && sizeof(ScdPC) <= kPushSize, "push constant size");
 
 enum MeFlags : int32_t { kMeCoarse = 1, kMeTemporal = 2, kMeHalfPel = 4, kMeWide = 8 };
 
@@ -107,6 +117,15 @@ constexpr float kStaticTh[3]   = {0.5f, 0.25f, 0.25f};
 
 double msBetween(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
+}
+
+float halfToFloat(uint16_t h) {
+    const int e = (h >> 10) & 0x1f;
+    const float m = (float)(h & 0x3ff);
+    const float v = e == 0 ? std::ldexp(m, -24)
+                  : e == 31 ? INFINITY
+                  : std::ldexp(m + 1024.0f, e - 25);
+    return (h & 0x8000) ? -v : v;
 }
 
 }  // namespace
@@ -143,6 +162,7 @@ struct FrameGenState {
         PFN_vkCmdWriteTimestamp      CmdWriteTimestamp      = nullptr;
         PFN_vkGetQueryPoolResults    GetQueryPoolResults    = nullptr;
         PFN_vkCmdClearColorImage     CmdClearColorImage     = nullptr;
+        PFN_vkCmdCopyImageToBuffer   CmdCopyImageToBuffer   = nullptr;
     } fvk;
     float tsPeriodNs = 0.f;
     bool  tsValid = false;
@@ -184,6 +204,11 @@ struct FrameGenState {
     FgImage      vecField[kRing];
     FgImage      scd[kRing];
     FgImage      scdPrev;
+    // Host copy of each slot's scene-cut result, for the perf log.
+    VkBuffer       scdReadBuf = VK_NULL_HANDLE;
+    VkDeviceMemory scdReadMem = VK_NULL_HANDLE;
+    const uint16_t* scdRead = nullptr;
+    bool           scdPending[kRing] = {};
     FgImage      dummy;
     FgImage      gen[kGenImages];
     int          genHead = 0;  // first image the next generated batch writes
@@ -251,9 +276,12 @@ struct FrameGenState {
     bool   dynStalled = false;  // stopped at the newest frame waiting for the next one
     VkDescriptorSet dynShown = VK_NULL_HANDLE;
     double holdMs = 0.0;
-    uint32_t perfGens = 0, perfReals = 0, perfMiss = 0, perfBrakes = 0, perfJumps = 0;
-    uint32_t perfBlocks = 0, perfHitches = 0, perfRepeats = 0, perfDups = 0, perfEvicts = 0;
-    double   perfIvMin = 1e9, perfIvMax = 0.0;
+    int    stillCount = 0;
+    Clock::time_point lastProbe{};
+    void readScd(int slot);
+    void pollScd(VulkanRendererContext* c);
+    void updateStill(double res, bool cut);
+    void setUncapped(bool on);
     double gpuMsEma = 0.0, interpMsEma = 0.0;
     double stageMs[kStamps - 1] = {};  // pyramid, motion + scene cut, select, interp + copies
     bool   overloaded = false;
@@ -327,9 +355,9 @@ struct FrameGenState {
     void updateContentClock(Clock::time_point arrival);
     double lateQuantile(Clock::time_point now) const;
     double vsyncPeriodMs() const { return 1000.0 / std::max(10.0f, targetHz.load()); }
-    // Presents go out right after the latch of the vsync before their own: the
-    // game keeps the GPU busy, and the compose pass queues behind its work.
-    double presentLeadMs() const { return vsyncPeriodMs() + kLatchMs - 0.5; }
+    // Presents go out half a refresh before their vsync: room for the
+    // interpolation and the compose pass to run behind the game's GPU work.
+    double presentLeadMs() const { return 0.5 * vsyncPeriodMs() + kLatchMs + 2.0; }
     void resetDyn() {
         dynCount = 0;
         haveDynX = haveDynV = dynStalled = false;
@@ -356,7 +384,6 @@ struct FrameGenState {
         if (dynCount >= kRing) {
             dynDropOldest();
             if (haveDynX && dynX < dyn[0].ct) dynX = dyn[0].ct;
-            ++perfEvicts;
         }
     }
     bool dynHas(int slot) const {
@@ -423,6 +450,7 @@ bool FrameGenState::loadFunctions(VulkanRendererContext* c) {
     FG_LOAD(CmdWriteTimestamp);
     FG_LOAD(GetQueryPoolResults);
     FG_LOAD(CmdClearColorImage);
+    FG_LOAD(CmdCopyImageToBuffer);
 #undef FG_LOAD
     if (!fvk.CreateComputePipelines || !fvk.CmdDispatch) {
         fvk.CmdDispatch = nullptr;
@@ -731,7 +759,19 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     if (!makeImage(c, fieldPrev, bw[0], bh[0], F16, histUse)) return false;
     for (int s = 0; s < kRing; ++s) {
         if (!makeImage(c, vecField[s], lw[0], lh[0], F16, computeUse)) return false;
-        if (!makeImage(c, scd[s], 1, 1, F16, computeUse)) return false;
+        if (!makeImage(c, scd[s], 1, 1, F16, computeUse | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) return false;
+    }
+    if (fvk.CmdCopyImageToBuffer) {
+        try {
+            c->createBuffer(kRing * 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            scdReadBuf, scdReadMem);
+            void* p = nullptr;
+            if (vk.MapMemory(c->device, scdReadMem, 0, kRing * 8, 0, &p) == VK_SUCCESS)
+                scdRead = static_cast<const uint16_t*>(p);
+        } catch (const std::exception&) {
+            scdRead = nullptr;
+        }
     }
     if (!makeImage(c, dummy, 1, 1, F16, computeUse)) return false;
     if (!makeImage(c, scdPrev, 1, 1, F16, histUse)) return false;
@@ -893,6 +933,12 @@ void FrameGenState::destroyResources(VulkanRendererContext* c) {
     }
     destroyImage(c, dummy);
     destroyImage(c, scdPrev);
+    if (scdReadBuf) vk.DestroyBuffer(c->device, scdReadBuf, nullptr);
+    if (scdReadMem) vk.FreeMemory(c->device, scdReadMem, nullptr);
+    scdReadBuf = VK_NULL_HANDLE;
+    scdReadMem = VK_NULL_HANDLE;
+    scdRead = nullptr;
+    std::memset(scdPending, 0, sizeof(scdPending));
     haveFieldPrev = false;
     for (int j = 0; j < kGenImages; ++j) destroyImage(c, gen[j]);
     resetDyn();
@@ -1000,6 +1046,7 @@ void FrameGenState::deactivate(VulkanRendererContext* c) {
     destroyResources(c);
     destroyPipelines(c);
     active = false;
+    setUncapped(false);
     if (forcedFifo) {
         forcedFifo = false;
         if (c->requestedPresentMode == VK_PRESENT_MODE_FIFO_KHR) c->setPresentMode(userPresentMode);
@@ -1074,47 +1121,42 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
     };
     const int q = std::clamp(appliedQuality, 0, 2);
 
-    for (int l = levels - 1; l >= 0; --l) {
-        const bool coarsest = (l == levels - 1);
-        MePC pc{};
-        pc.size[0] = (int32_t)lw[l];
-        pc.size[1] = (int32_t)lh[l];
-        pc.mode = 0;
-        pc.flags = (coarsest ? kMeWide : kMeCoarse) | (haveFieldPrev ? kMeTemporal : 0);
-        if (!coarsest) {
-            pc.coarseScale[0] = (float)lw[l] / (float)lw[l + 1];
-            pc.coarseScale[1] = (float)lh[l] / (float)lh[l + 1];
-        } else {
-            pc.coarseScale[0] = pc.coarseScale[1] = 1.0f;
+    auto estimate = [&](float phase) {
+        for (int l = levels - 1; l >= 0; --l) {
+            const bool coarsest = (l == levels - 1);
+            MePC pc{};
+            pc.size[0] = (int32_t)lw[l];
+            pc.size[1] = (int32_t)lh[l];
+            pc.mode = 0;
+            pc.flags = (coarsest ? kMeWide : kMeCoarse) | (haveFieldPrev ? kMeTemporal : 0);
+            if (!coarsest) {
+                pc.coarseScale[0] = (float)lw[l] / (float)lw[l + 1];
+                pc.coarseScale[1] = (float)lh[l] / (float)lh[l + 1];
+            } else {
+                pc.coarseScale[0] = pc.coarseScale[1] = 1.0f;
+            }
+            pc.tempScale = (float)lw[l] / (float)lw[0];
+            pc.lambda = 0.0015f;
+            pc.phase = phase;
+            dispatch(c, cb, pipeMe, dsSearch[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
+            rw();
+            pc.mode = 1;
+            dispatch(c, cb, pipeMe, dsProp[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
+            rw();
         }
-        pc.tempScale = (float)lw[l] / (float)lw[0];
-        pc.lambda = 0.0015f;
-        dispatch(c, cb, pipeMe, dsSearch[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
+    };
+    auto select = [&](float phase) {
+        SelPC sel{};
+        sel.size[0] = (int32_t)lw[0];
+        sel.size[1] = (int32_t)lh[0];
+        sel.lambda = 0.0015f;
+        sel.zeroBias = 0.008f;
+        sel.coherentTh = kCoherentTh[q];
+        sel.phase = phase;
+        dispatch(c, cb, pipeSelect, dsSelect[prev][cur], &sel, sizeof(sel), lw[0], lh[0]);
         rw();
-        pc.mode = 1;
-        dispatch(c, cb, pipeMe, dsProp[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
-        rw();
-    }
-
-    ScdPC spc{};
-    spc.size[0] = (int32_t)bw[0];
-    spc.size[1] = (int32_t)bh[0];
-    spc.cutTh = 0.14f;
-    spc.cutRatio = 3.0f;
-    dispatch(c, cb, pipeScd, dsScd[cur], &spc, sizeof(spc), 1, 1);
-    stamp(2, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
-    SelPC sel{};
-    sel.size[0] = (int32_t)lw[0];
-    sel.size[1] = (int32_t)lh[0];
-    sel.lambda = 0.0015f;
-    sel.zeroBias = 0.008f;
-    sel.coherentTh = kCoherentTh[q];
-    dispatch(c, cb, pipeSelect, dsSelect[prev][cur], &sel, sizeof(sel), lw[0], lh[0]);
-    rw();
-    stamp(3, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
-    for (int j = 0; j < k; ++j) {
+    };
+    auto interp = [&](int j, float fieldT) {
         InterpPC ipc{};
         ipc.outSize[0] = (float)W;
         ipc.outSize[1] = (float)H;
@@ -1124,8 +1166,51 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         ipc.confLo = 0.04f;
         ipc.confHi = 0.12f;
         ipc.staticTh = kStaticTh[q];
+        ipc.fieldT = fieldT;
         dispatch(c, cb, pipeInterp, dsInterp[prev][cur][(genBase + j) % kGenImages], &ipc,
                  sizeof(ipc), W, H);
+    };
+
+    // A field anchored at the middle frame serves its own phase directly, but
+    // other phases would have to invert it, which has no answer where motion
+    // covers or uncovers the background and leaves holes there. Off-middle
+    // phases get their own field instead. Analysis alone (k == 0) keeps the
+    // middle one, which per-vsync interpolation steps from.
+    const bool ownFields = k > 1 || (k == 1 && std::abs(phases[0] - 0.5f) > 0.01f);
+    const float firstPhase = ownFields ? phases[0] : 0.5f;
+    estimate(firstPhase);
+
+    ScdPC spc{};
+    spc.size[0] = (int32_t)bw[0];
+    spc.size[1] = (int32_t)bh[0];
+    spc.cutTh = 0.14f;
+    spc.cutRatio = 3.0f;
+    dispatch(c, cb, pipeScd, dsScd[cur], &spc, sizeof(spc), 1, 1);
+    if (scdRead) {
+        memBarrier(c, cb, cs, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                   VK_ACCESS_TRANSFER_READ_BIT);
+        VkBufferImageCopy r{};
+        r.bufferOffset = (VkDeviceSize)cur * 8;
+        r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        r.imageExtent = {1, 1, 1};
+        fvk.CmdCopyImageToBuffer(cb, scd[cur].image, VK_IMAGE_LAYOUT_GENERAL, scdReadBuf, 1, &r);
+        memBarrier(c, cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
+        scdPending[cur] = true;
+    }
+    stamp(2, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+    select(firstPhase);
+    stamp(3, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+    for (int j = 0; j < k; ++j) {
+        if (ownFields && j > 0) {
+            // The previous interpolation still reads the per-pixel field.
+            rw();
+            estimate(phases[j]);
+            select(phases[j]);
+        }
+        interp(j, ownFields ? phases[j] : 0.5f);
     }
 
     // The next pair starts its search from this field.
@@ -1147,7 +1232,45 @@ void FrameGenState::waitFence(VulkanRendererContext* c, VkFence fence) {
         vk.WaitForFences(c->device, 1, &fence, VK_TRUE, UINT64_MAX);
 }
 
+void FrameGenState::readScd(int slot) {
+    if (!scdRead || !scdPending[slot]) return;
+    scdPending[slot] = false;
+    const double res = halfToFloat(scdRead[slot * 4]);
+    const bool cut = halfToFloat(scdRead[slot * 4 + 2]) > 0.5f;
+    if (runMode == 0) updateStill(res, cut);
+}
+
+// Reads finished results without waiting, so the still check reacts within a frame.
+void FrameGenState::pollScd(VulkanRendererContext* c) {
+    for (int s = 0; s < kRing; ++s)
+        if (scdPending[s] && c->vk_.GetFenceStatus(c->device, fgFence[s]) == VK_SUCCESS) readScd(s);
+}
+
+void FrameGenState::setUncapped(bool on) {
+    stillCount = 0;
+    gSourceUncapped.store(on);
+}
+
+void FrameGenState::updateStill(double res, bool cut) {
+    if (multiplier.load() != 3) { setUncapped(false); return; }
+    if (!gSourceUncapped.load()) {
+        stillCount = res < kStillRes && !cut ? stillCount + 1 : 0;
+        if (stillCount >= kStillPairs) setUncapped(true);
+        return;
+    }
+    if (res < kMoveRes && !cut) return;
+    setUncapped(false);
+    // Start at the full multiplier at once instead of waiting for the interval
+    // average to come down from the uncapped rate.
+    const double hz = std::max(10.0f, targetHz.load());
+    intervalMs = 1000.0 * multiplier.load() / hz;
+    intervalSamples = 3;
+    kApplied = multiplier.load() - 1;
+    kVotes = 0;
+}
+
 void FrameGenState::collectGpuTime(VulkanRendererContext* c, int slot) {
+    readScd(slot);
     if (!tsValid || !fgUsed[slot]) return;
     uint64_t t[kStamps] = {};
     VkResult r = fvk.GetQueryPoolResults(c->device, queryPool, (uint32_t)slot * kStamps, kStamps,
@@ -1222,6 +1345,7 @@ void FrameGenState::submitInterp(VulkanRendererContext* c, int prev, int cur, fl
     ipc.confLo = 0.04f;
     ipc.confHi = 0.12f;
     ipc.staticTh = kStaticTh[std::clamp(appliedQuality, 0, 2)];
+    ipc.fieldT = 0.5f;
     dispatch(c, cb, pipeInterp, dsInterp[prev][cur][img], &ipc, sizeof(ipc), W, H);
     memBarrier(c, cb, cs, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                VK_ACCESS_SHADER_READ_BIT);
@@ -1525,7 +1649,6 @@ void FrameGenState::updateContentClock(Clock::time_point arrival) {
     if (err > (kHitchIntervals - 1.0) * clockIvMs) {
         contentTime = arrival;
         hitchFrame = true;
-        ++perfHitches;
         lateMs = lateQuantile(arrival);
         return;
     }
@@ -1568,20 +1691,6 @@ void FrameGenState::publishStats(bool force, int state) {
         stats.srcFps = (float)(srcCount * 1000.0 / dt);
         stats.outFps = (float)(outCount * 1000.0 / dt);
     }
-    if (mode.load() == 1 && (state == 1 || state == 3 || state == 4)) {
-        FG_LOGI("perf: state %d src %.1f out %.1f hz %.0f gen %u real %u rep %u miss %u "
-                "brake %u jump %u evict %u block %u hitch %u dup %u hold %.1fms iv %.1f dev %.1f [%.1f..%.1f] clk %.1f "
-                "late %.1f gpu %.1fms (pyr %.2f me %.2f sel %.2f) int %.2fms lat %.1fms q %d",
-                state, stats.srcFps, stats.outFps, (double)targetHz.load(), perfGens, perfReals,
-                perfRepeats, perfMiss, perfBrakes, perfJumps, perfEvicts, perfBlocks, perfHitches, perfDups,
-                holdMs, intervalMs,
-                intervalDev, perfIvMin < 1e8 ? perfIvMin : 0.0, perfIvMax, clockIvMs, lateMs, gpuMsEma,
-                stageMs[0], stageMs[1], stageMs[2], interpMsEma, latencyEma, appliedQuality);
-    }
-    perfGens = perfReals = perfMiss = perfBrakes = perfJumps = perfBlocks = perfHitches = 0;
-    perfRepeats = perfDups = perfEvicts = 0;
-    perfIvMin = 1e9;
-    perfIvMax = 0.0;
     stats.gpuMs = (float)gpuMsEma;
     stats.addedLatencyMs = (float)latencyEma;
     stats.generated = lastK;
@@ -1631,6 +1740,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
     const int m = mode.load();
     if (m != runMode) {
         runMode = m;
+        setUncapped(false);
         resetDyn();
         prevSlot = curSlot = -1;
         haveFieldPrev = false;
@@ -1723,7 +1833,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
     // doubles it in the next, so it only replaces the current image.
     const bool dupFrame = newContent && m == 1 && kApplied == 1 && haveArrival &&
                           dynCount > 0 && msBetween(lastArrival, arrival) < kDupMs;
-    if (dupFrame) { ++perfDups; ++srcCount; }
+    if (dupFrame) ++srcCount;
 
     bool gap = false;
     if (newContent && !dupFrame) {
@@ -1735,8 +1845,6 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
                 intervalSamples = 0;
                 kApplied = -1;
             } else {
-                perfIvMin = std::min(perfIvMin, iv);
-                perfIvMax = std::max(perfIvMax, iv);
                 if (intervalMs > 0.0) {
                     const double dev = std::abs(iv - intervalMs);
                     intervalDev = intervalDev > 0.0 ? intervalDev * 0.9 + dev * 0.1 : dev;
@@ -1754,11 +1862,23 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
 
     if (m == 1) return renderDynamic(c, fb, slot, arrival, newContent, dupFrame, gap);
 
+    if (multiplier.load() != 3 && gSourceUncapped.load()) setUncapped(false);
+    pollScd(c);
+    const bool uncapped = gSourceUncapped.load();
+
     int k = 0;
     float phases[kMaxGen] = {};
     if (newContent && !gap && curSlot >= 0 && intervalSamples >= 3 && intervalMs > 0.0)
         k = planPhases(intervalMs, arrival, phases);
-    const bool doGen = k > 0;
+    // Uncapped on a still image: nothing to generate, but motion is still
+    // estimated now and then so the cap returns as soon as the image moves.
+    bool probe = false;
+    if (uncapped) {
+        k = 0;
+        probe = newContent && !gap && curSlot >= 0 && msBetween(lastProbe, arrival) >= kProbeMs;
+        if (probe) lastProbe = arrival;
+    }
+    const bool doGen = k > 0 || probe;
     if (newContent) lastK = k;
     // The temporal candidate is only meaningful for the pair right before this one.
     if (newContent && !doGen) haveFieldPrev = false;
@@ -1885,14 +2005,13 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
     };
     const double p = vsyncPeriodMs();
     const double lead = presentLeadMs();
+    const double snap = kSnapRefresh * p;
     pyrValid[slot] = false;
 
     bool cursorUpload = true;
     bool waitScene = true;  // until something waits for this capture's scene pass
     auto present = [&](VkDescriptorSet ds) {
-        const auto t0 = Clock::now();
         const bool ok = presentCompose(c, ds, fb, cursorUpload, waitScene ? sceneDone : VK_NULL_HANDLE);
-        if (msBetween(t0, Clock::now()) > 4.0) ++perfBlocks;
         if (ok) {
             waitScene = false;
             cursorUpload = false;
@@ -1929,10 +2048,7 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         restartDyn(slot, haveClock ? contentTime : arrival);
         haveFieldPrev = false;
         present(composeScene[slot]);
-        if (newContent) {
-            ++perfReals;
-            latencyEma = latencyEma > 0.0 ? latencyEma * 0.9 : 0.0;
-        }
+        if (newContent) latencyEma = latencyEma > 0.0 ? latencyEma * 0.9 : 0.0;
         return finish();
     }
 
@@ -1959,8 +2075,10 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         DynFrame f{slot, contentTime, !cut, cut, !cut};
         if (cut) haveFieldPrev = false;
         dyn[dynCount++] = f;
+        // Within `snap` of a frame its vsync shows the frame itself, so the next
+        // one is not needed yet: the hold can be that much shorter.
         const double late = std::min(lateMs, kHitchIntervals * clockIvMs);
-        holdMs = std::min(late + lead + kQueueMs, kMaxHoldMs);
+        holdMs = std::min(std::max(late - snap, 0.0) + lead + kQueueMs, kMaxHoldMs);
     }
 
     for (;;) {
@@ -1972,16 +2090,14 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         // normal; a vsync is only lost once the latch plus the GPU work no
         // longer fit before it. The image on screen then stays one more refresh.
         const double minAhead = kLatchMs + 2.0 + interpMsEma;
-        if (msBetween(now, v) < minAhead) {
-            const auto next = vsyncAtOrAfter(base, now + ms(minAhead));
-            if (!dynStalled) perfMiss += (uint32_t)std::max(0L, std::lround(msBetween(v, next) / p));
-            v = next;
-        }
+        if (msBetween(now, v) < minAhead) v = vsyncAtOrAfter(base, now + ms(minAhead));
         const auto due = v - ms(lead);
         while (Clock::now() < due)
             if (!paceUntil(due)) return finish();
 
         const DynFrame& last = dyn[dynCount - 1];
+        // Up to `limit` the last frame is what any vsync would show anyway.
+        const auto limit = last.ct + ms(snap);
         const auto desired = v - ms(holdMs);
         // A lost vsync keeps content on real time; after a stall it resumes
         // where it stopped and the speed control catches up.
@@ -1991,14 +2107,10 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         const double err = msBetween(dynX + ms(dv), desired);
         if (!haveDynX || err > kJumpMs) {
             x = std::min(desired, last.ct);
-            ++perfJumps;
         } else {
             const double s = 1.0 + std::clamp(err / kCatchMs, -kSpeedRange, kSpeedRange);
             x = dynX + ms(dv * s);
-            if (x > last.ct) {
-                x = dynX + ms(kBrake * std::max(0.0, msBetween(dynX, last.ct)));
-                ++perfBrakes;
-            }
+            if (x > limit) x = dynX + ms(kBrake * std::max(0.0, msBetween(dynX, limit)));
         }
         if (haveDynX && x < dynX) x = dynX;
 
@@ -2012,7 +2124,6 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
             const DynFrame& a = dyn[i - 1];
             const DynFrame& b = dyn[i];
             const double fromA = msBetween(a.ct, x), toB = msBetween(x, b.ct);
-            const double snap = kSnapRefresh * p;
             if (!b.paired) {
                 if (fromA < toB) ds = composeScene[a.slot];
             } else if (fromA <= snap) {
@@ -2030,12 +2141,7 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         dynX = x;
         dynV = v;
         haveDynX = haveDynV = true;
-        if (ds == dynShown) {
-            ++perfRepeats;
-        } else if (present(ds)) {
-            if (genImg >= 0) ++perfGens;
-            else ++perfReals;
-        }
+        if (ds != dynShown) present(ds);
         flushAnalysis();
         const double added = std::max(0.0, msBetween(x, v) - 0.5 * p - kLatchMs);
         latencyEma = latencyEma > 0.0 ? latencyEma * 0.95 + added * 0.05 : added;
@@ -2126,6 +2232,10 @@ FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* c) {
 
 void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs) {
     gVsyncNs.store(frameTimeNs, std::memory_order_relaxed);
+}
+
+bool VulkanRendererFrameGenSourceUncapped() {
+    return gSourceUncapped.load(std::memory_order_relaxed);
 }
 
 void VulkanRendererFrameGenDestroy(VulkanRendererContext* c) {
