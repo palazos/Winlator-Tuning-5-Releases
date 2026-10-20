@@ -2091,18 +2091,13 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         // longer fit before it. The image on screen then stays one more refresh.
         const double minAhead = kLatchMs + 2.0 + interpMsEma;
         if (msBetween(now, v) < minAhead) v = vsyncAtOrAfter(base, now + ms(minAhead));
-        const auto due = v - ms(lead);
-        while (Clock::now() < due)
-            if (!paceUntil(due)) return finish();
 
+        // Decide the image before waiting. A real frame that lands while waiting
+        // is captured at once: presenting here would block that copy and drop it.
         const DynFrame& last = dyn[dynCount - 1];
-        // Up to `limit` the last frame is what any vsync would show anyway.
         const auto limit = last.ct + ms(snap);
         const auto desired = v - ms(holdMs);
-        // A lost vsync keeps content on real time; after a stall it resumes
-        // where it stopped and the speed control catches up.
         const double dv = haveDynV && !dynStalled ? std::max(p, msBetween(dynV, v)) : p;
-        dynStalled = false;
         Clock::time_point x;
         const double err = msBetween(dynX + ms(dv), desired);
         if (!haveDynX || err > kJumpMs) {
@@ -2117,9 +2112,12 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         int i = 0;
         while (i < dynCount - 1 && dyn[i].ct < x) ++i;
         VkDescriptorSet ds = composeScene[dyn[i].slot];
-        int genImg = -1;
-        float t = 0.f;
         // After a long freeze (a cut) the game resumes as soon as possible.
+        // Only the vsyncs that land between two real frames are interpolated;
+        // the real frame itself is shown unchanged.
+        bool wantInterp = false, needField = false;
+        int slotA = -1, slotB = -1, genImg = -1;
+        float interpT = 0.f;
         if (i > 0 && x < dyn[i].ct && !dyn[i].cut) {
             const DynFrame& a = dyn[i - 1];
             const DynFrame& b = dyn[i];
@@ -2129,15 +2127,33 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
             } else if (fromA <= snap) {
                 ds = composeScene[a.slot];
             } else if (toB > snap) {
-                if (b.pending) flushAnalysis();
-                genImg = genHead;
-                genHead = (genHead + 1) % kGenImages;
-                t = (float)(fromA / (fromA + toB));
-                ds = composeGen[genImg];
-                submitInterp(c, a.slot, b.slot, t, genImg);
+                wantInterp = true;
+                needField = b.pending;
+                slotA = a.slot;
+                slotB = b.slot;
+                interpT = (float)(fromA / (fromA + toB));
             }
         }
+        auto copyInterp = [&]() {
+            if (!wantInterp || genImg >= 0) return;
+            if (needField) flushAnalysis();
+            genImg = genHead;
+            genHead = (genHead + 1) % kGenImages;
+            ds = composeGen[genImg];
+            submitInterp(c, slotA, slotB, interpT, genImg);
+        };
+        // Copy ahead only while the next real frame is not due. Queued in front
+        // of its capture, the copy would make that frame miss.
+        const double copyMs = (needField ? gpuMsEma : 0.0) + interpMsEma + 3.0;
+        const double untilFrame = intervalMs - msBetween(lastArrival, now);
+        if (wantInterp && untilFrame > copyMs) copyInterp();
 
+        const auto due = v - ms(lead);
+        while (Clock::now() < due)
+            if (!paceUntil(due)) return finish();
+        copyInterp();
+
+        dynStalled = false;
         dynX = x;
         dynV = v;
         haveDynX = haveDynV = true;
