@@ -158,10 +158,12 @@ void main() {
             if (dx != 0 || dy != 0) tryV(center, c0 + vec2(float(dx), float(dy)));
 
     if ((pc.flags & 4) != 0) {
+        // Axis steps only. Each test is a full window, and the diagonals rarely win.
         c0 = bestV;
-        for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx)
-                if (dx != 0 || dy != 0) tryV(center, c0 + 0.5 * vec2(float(dx), float(dy)));
+        tryV(center, c0 + vec2( 0.5,  0.0));
+        tryV(center, c0 + vec2(-0.5,  0.0));
+        tryV(center, c0 + vec2( 0.0,  0.5));
+        tryV(center, c0 + vec2( 0.0, -0.5));
     }
 
     imageStore(outField, b, vec4(bestV, bestCost, 1.0));

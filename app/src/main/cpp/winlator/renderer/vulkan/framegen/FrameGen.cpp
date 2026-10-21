@@ -1223,6 +1223,8 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
             pc.size[1] = (int32_t)lh[l];
             pc.mode = 0;
             pc.flags = (coarsest ? kMeWide : kMeCoarse) | (haveFieldPrev ? kMeTemporal : 0);
+            // Half-pel only on the level the screen samples, and not on Low.
+            if (l == 0 && q >= 1) pc.flags |= kMeHalfPel;
             if (!coarsest) {
                 pc.coarseScale[0] = (float)lw[l] / (float)std::max(1u, lw[l + 1]);
                 pc.coarseScale[1] = (float)lh[l] / (float)std::max(1u, lh[l + 1]);
