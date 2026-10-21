@@ -17,29 +17,44 @@ layout(binding = 3, rgba16f) uniform writeonly image2D outField;
 layout(binding = 4) uniform sampler2D tempField; // previous frame, finest-level pixels
 
 layout(push_constant) uniform PC {
-    ivec2 lvlSize;
+    ivec2 lvlSize;     // active luma rectangle
     int   mode;
     int   flags;       // 1 coarser level, 2 previous frame, 4 half-pel, 8 wide search
     vec2  coarseScale; // pixels of this level per pixel of the coarser one
     float tempScale;   // pixels of this level per finest-level pixel
     float lambda;      // cost per pixel of deviation from the reference vector
     float phase;       // time the field is anchored at, 0.5 = middle frame
+    float pad;
+    vec2  allocSize;   // allocated luma image; the active rect is its top-left
+    ivec2 blockSize;   // active block field
+    ivec2 coarseBlocks;
+    ivec2 tempBlocks;
 } pc;
 
 const float kBlock = 8.0;
 
+// Pixel position inside the active luma rect, as a UV into the allocation.
+vec2 toUv(vec2 pixel) {
+    vec2 rect = vec2(pc.lvlSize);
+    vec2 p = clamp(pixel, vec2(0.0), rect);
+    vec2 uv = p / pc.allocSize;
+    vec2 limit = rect / pc.allocSize;
+    vec2 guard = vec2(pc.allocSize.x > rect.x ? 0.51 : 0.0,
+                      pc.allocSize.y > rect.y ? 0.51 : 0.0) / pc.allocSize;
+    return min(uv, limit - guard);
+}
+
 // Mean absolute luma difference over a 12x12 window around the block, sampled
 // on pixel corners so each bilinear tap averages a 2x2 footprint.
 float blockCost(vec2 center, vec2 v) {
-    vec2 inv = 1.0 / vec2(pc.lvlSize);
     vec2 a = center - pc.phase * v;
     vec2 b = center + (1.0 - pc.phase) * v;
     float s = 0.0;
     for (int j = 0; j < 6; ++j) {
         for (int i = 0; i < 6; ++i) {
             vec2 o = vec2(float(i * 2 - 5), float(j * 2 - 5));
-            float p = textureLod(prevTex, (a + o) * inv, 0.0).r;
-            float c = textureLod(curTex,  (b + o) * inv, 0.0).r;
+            float p = textureLod(prevTex, toUv(a + o), 0.0).r;
+            float c = textureLod(curTex,  toUv(b + o), 0.0).r;
             s += abs(p - c);
         }
     }
@@ -73,7 +88,7 @@ float med9(float p0, float p1, float p2, float p3, float p4,
 
 void main() {
     ivec2 b = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 fs = imageSize(outField);
+    ivec2 fs = pc.blockSize;
     if (any(greaterThanEqual(b, fs))) return;
     vec2 center = vec2(b) * kBlock + 0.5 * kBlock;
 
@@ -110,7 +125,7 @@ void main() {
     ivec2 cb = ivec2(0);
     ivec2 cfs = ivec2(1);
     if (hasCoarse) {
-        cfs = textureSize(inField, 0);
+        cfs = pc.coarseBlocks;
         cb = clamp(ivec2(floor(center / pc.coarseScale / kBlock)), ivec2(0), cfs - 1);
         refV = texelFetch(inField, cb, 0).rg * pc.coarseScale;
     }
@@ -127,7 +142,7 @@ void main() {
         tryV(center, texelFetch(inField, clamp(cb + ivec2(0,  1), ivec2(0), cfs - 1), 0).rg * pc.coarseScale);
     }
     if ((pc.flags & 2) != 0) {
-        ivec2 tfs = textureSize(tempField, 0);
+        ivec2 tfs = pc.tempBlocks;
         ivec2 tb = clamp(ivec2(floor(center / pc.tempScale / kBlock)), ivec2(0), tfs - 1);
         tryV(center, texelFetch(tempField, tb, 0).rg * pc.tempScale);
     }

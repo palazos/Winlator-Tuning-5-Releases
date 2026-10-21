@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <stdexcept>
 #include <thread>
 
 #include "fg_down_comp.h"
+#include "fg_down_r8_comp.h"
 #include "fg_me_comp.h"
 #include "fg_select_comp.h"
 #include "fg_interp_comp.h"
@@ -98,22 +100,45 @@ constexpr double kMoveRes     = 0.0015;
 constexpr int    kStillPairs  = 20;    // about a second at the X3 cap
 constexpr double kProbeMs     = 50.0;  // analysis rate while uncapped
 
-struct DownPC   { float ratio; int32_t fromColor; };
-// phase: time between the two frames the field is anchored at (0.5 = middle).
-struct MePC     { int32_t size[2]; int32_t mode, flags; float coarseScale[2]; float tempScale, lambda, phase; };
-struct SelPC    { int32_t size[2]; float lambda, zeroBias, coherentTh, phase; float pad[2]; };
-struct InterpPC { float outSize[2]; float fieldSize[2]; float t, confLo, confHi, staticTh, fieldT; };
+// Layout matches the shader push-constant blocks (std140). Images are allocated
+// for High; allocSize is that image and the active rectangle is its top-left.
+struct DownPC {
+    float ratio; int32_t fromColor; int32_t activeDst[2];
+    float srcActive[2]; float srcAlloc[2];
+};
+struct MePC {
+    int32_t size[2]; int32_t mode, flags; float coarseScale[2];
+    float tempScale, lambda, phase, pad;
+    float allocSize[2]; int32_t blockSize[2], coarseBlocks[2], tempBlocks[2];
+};
+struct SelPC {
+    int32_t size[2]; float lambda, zeroBias, coherentTh, phase;
+    int32_t mode; float pad; float allocSize[2]; int32_t blockSize[2];
+};
+struct InterpPC {
+    float outSize[2]; float fieldSize[2]; float t, confLo, confHi, staticTh, fieldT;
+    int32_t mode;
+};
 struct ScdPC    { int32_t size[2]; float cutTh, cutRatio; float pad[4]; };
 struct CopyPC   { int32_t unused[2]; };
-constexpr uint32_t kPushSize = 48;
+constexpr uint32_t kPushSize = 128;
+static_assert(sizeof(DownPC) == 32 && offsetof(DownPC, srcActive) == 16, "DownPC layout");
+static_assert(sizeof(MePC) == 72 && offsetof(MePC, allocSize) == 40 &&
+              offsetof(MePC, blockSize) == 48, "MePC layout");
+static_assert(sizeof(SelPC) == 48 && offsetof(SelPC, allocSize) == 32, "SelPC layout");
+static_assert(sizeof(InterpPC) == 40 && offsetof(InterpPC, mode) == 36, "InterpPC layout");
 static_assert(sizeof(MePC) <= kPushSize && sizeof(SelPC) <= kPushSize &&
-              sizeof(InterpPC) <= kPushSize && sizeof(ScdPC) <= kPushSize, "push constant size");
+              sizeof(InterpPC) <= kPushSize && sizeof(ScdPC) <= kPushSize &&
+              sizeof(DownPC) <= kPushSize, "push constant size");
 
 enum MeFlags : int32_t { kMeCoarse = 1, kMeTemporal = 2, kMeHalfPel = 4, kMeWide = 8 };
 
 // Per quality: shortcuts trade edge precision inside coherent or static regions for GPU time.
 constexpr float kCoherentTh[3] = {1.0f, 0.75f, 0.5f};
 constexpr float kStaticTh[3]   = {0.5f, 0.25f, 0.25f};
+// Short side of the motion pyramid. Resources are allocated for High; Low and
+// Medium dispatch a smaller top-left rectangle, so switching does not rebuild.
+constexpr float kShortSide[3]  = {192.f, 270.f, 360.f};
 
 double msBetween(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
@@ -167,12 +192,16 @@ struct FrameGenState {
     float tsPeriodNs = 0.f;
     bool  tsValid = false;
 
-    // Geometry
+    // Geometry. lw/bw are the active rectangle; alw/abw are the allocated images.
     uint32_t W = 0, H = 0;
-    int      levels = 0;
+    int      levels = 0, allocLevels = 0;
     uint32_t lw[kMaxLevels] = {}, lh[kMaxLevels] = {};
-    uint32_t bw[kMaxLevels] = {}, bh[kMaxLevels] = {};  // block field size per level
+    uint32_t bw[kMaxLevels] = {}, bh[kMaxLevels] = {};  // active block field per level
+    uint32_t alw[kMaxLevels] = {}, alh[kMaxLevels] = {};
+    uint32_t abw[kMaxLevels] = {}, abh[kMaxLevels] = {};
     int      appliedQuality = -1;
+    bool     lumaR8 = false;
+    VkFormat lumaFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
     // FIFO keeps every presented frame on screen for whole refreshes, in order.
     // MAILBOX may replace a generated frame with the next real one.
@@ -317,6 +346,10 @@ struct FrameGenState {
     void deactivate(VulkanRendererContext* c);
     bool createPipelines(VulkanRendererContext* c);
     bool createResources(VulkanRendererContext* c);
+    void geometryFor(int quality, int& outLevels, uint32_t* ow, uint32_t* oh,
+                     uint32_t* obw, uint32_t* obh) const;
+    void setActiveGeometry(int quality);
+    void noteQualityChange();
     void destroyResources(VulkanRendererContext* c);
     void destroyPipelines(VulkanRendererContext* c);
     bool makeImage(VulkanRendererContext* c, FgImage& img, uint32_t w, uint32_t h,
@@ -559,7 +592,25 @@ bool FrameGenState::createPipelines(VulkanRendererContext* c) {
     if (vk.CreatePipelineLayout(c->device, &pli, nullptr, &compPipeLayout) != VK_SUCCESS)
         return false;
 
-    pipeDown   = makeComputePipeline(c, fg_down_comp_code,   sizeof(fg_down_comp_code));
+    lumaR8 = false;
+    lumaFormat = VK_FORMAT_R8G8B8A8_UNORM;
+    // Instance function, resolved here so the shared dispatch table stays untouched.
+    auto getFmt = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
+        c->gipa ? c->gipa(c->instance, "vkGetPhysicalDeviceFormatProperties") : nullptr);
+    if (getFmt) {
+        VkFormatProperties lumaProps{};
+        getFmt(c->physicalDevice, VK_FORMAT_R8_UNORM, &lumaProps);
+        const VkFormatFeatureFlags lumaNeed = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
+                                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if ((lumaProps.optimalTilingFeatures & lumaNeed) == lumaNeed) {
+            lumaR8 = true;
+            lumaFormat = VK_FORMAT_R8_UNORM;
+        }
+    }
+    const uint32_t* downCode = lumaR8 ? fg_down_r8_comp_code : fg_down_comp_code;
+    const size_t downBytes = lumaR8 ? sizeof(fg_down_r8_comp_code) : sizeof(fg_down_comp_code);
+    pipeDown   = makeComputePipeline(c, downCode, downBytes);
     pipeMe     = makeComputePipeline(c, fg_me_comp_code,     sizeof(fg_me_comp_code));
     pipeSelect = makeComputePipeline(c, fg_select_comp_code, sizeof(fg_select_comp_code));
     pipeInterp = makeComputePipeline(c, fg_interp_comp_code, sizeof(fg_interp_comp_code));
@@ -708,29 +759,57 @@ void FrameGenState::writeCompose(VulkanRendererContext* c, VkDescriptorSet ds, V
     c->vk_.UpdateDescriptorSets(c->device, 1, &w, 0, nullptr);
 }
 
+void FrameGenState::geometryFor(int quality, int& outLevels, uint32_t* ow, uint32_t* oh,
+                                 uint32_t* obw, uint32_t* obh) const {
+    const int q = std::clamp(quality, 0, 2);
+    const float shortSide = (float)std::max(1u, std::min(W, H));
+    const float scale = std::min(1.0f, kShortSide[q] / shortSide);
+    ow[0] = std::max<uint32_t>(48, (uint32_t)std::lround((float)W * scale));
+    oh[0] = std::max<uint32_t>(48, (uint32_t)std::lround((float)H * scale));
+    outLevels = 1;
+    while (outLevels < kMaxLevels &&
+           std::min(ow[outLevels - 1], oh[outLevels - 1]) >= 2 * kMinLevelDim) {
+        ow[outLevels] = (ow[outLevels - 1] + 1) / 2;
+        oh[outLevels] = (oh[outLevels - 1] + 1) / 2;
+        ++outLevels;
+    }
+    for (int l = 0; l < outLevels; ++l) {
+        obw[l] = (ow[l] + kBlock - 1) / kBlock;
+        obh[l] = (oh[l] + kBlock - 1) / kBlock;
+    }
+}
+
+void FrameGenState::setActiveGeometry(int quality) {
+    uint32_t tw[kMaxLevels]{}, th[kMaxLevels]{}, tbw[kMaxLevels]{}, tbh[kMaxLevels]{};
+    int n = 0;
+    geometryFor(quality, n, tw, th, tbw, tbh);
+    levels = std::min(n, allocLevels);
+    for (int l = 0; l < levels; ++l) {
+        lw[l] = std::min(tw[l], alw[l]);
+        lh[l] = std::min(th[l], alh[l]);
+        bw[l] = (lw[l] + kBlock - 1) / kBlock;
+        bh[l] = (lh[l] + kBlock - 1) / kBlock;
+        if (bw[l] > abw[l]) bw[l] = abw[l];
+        if (bh[l] > abh[l]) bh[l] = abh[l];
+    }
+    for (int l = levels; l < kMaxLevels; ++l)
+        lw[l] = lh[l] = bw[l] = bh[l] = 0;
+    appliedQuality = std::clamp(quality, 0, 2);
+}
+
+void FrameGenState::noteQualityChange() {
+    // The stored field and pyramids were written for the previous rectangle.
+    haveFieldPrev = false;
+    std::memset(pyrValid, 0, sizeof(pyrValid));
+    resetDyn();
+}
+
 bool FrameGenState::createResources(VulkanRendererContext* c) {
     auto& vk = c->vk_;
     W = c->swapchainExt.width;
     H = c->swapchainExt.height;
-    appliedQuality = effectiveQuality();
-
-    // Finest estimation level, sized by its short side so a quality level costs the
-    // same on any output; per-pixel vectors live at this resolution.
-    static const float kShortSide[3] = {216.f, 270.f, 360.f};
-    const float shortSide = (float)std::max(1u, std::min(W, H));
-    const float scale = std::min(1.0f, kShortSide[std::clamp(appliedQuality, 0, 2)] / shortSide);
-    lw[0] = std::max<uint32_t>(48, (uint32_t)std::lround((float)W * scale));
-    lh[0] = std::max<uint32_t>(48, (uint32_t)std::lround((float)H * scale));
-    levels = 1;
-    while (levels < kMaxLevels && std::min(lw[levels - 1], lh[levels - 1]) >= 2 * kMinLevelDim) {
-        lw[levels] = (lw[levels - 1] + 1) / 2;
-        lh[levels] = (lh[levels - 1] + 1) / 2;
-        ++levels;
-    }
-    for (int l = 0; l < levels; ++l) {
-        bw[l] = (lw[l] + kBlock - 1) / kBlock;
-        bh[l] = (lh[l] + kBlock - 1) / kBlock;
-    }
+    geometryFor(2, allocLevels, alw, alh, abw, abh);
+    setActiveGeometry(effectiveQuality());
 
     const VkImageUsageFlags sceneUse = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     const VkImageUsageFlags computeUse = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -747,18 +826,18 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
         fi.height = H;
         fi.layers = 1;
         if (vk.CreateFramebuffer(c->device, &fi, nullptr, &sceneFb[s]) != VK_SUCCESS) return false;
-        for (int l = 0; l < levels; ++l)
-            if (!makeImage(c, pyr[s][l], lw[l], lh[l], VK_FORMAT_R8G8B8A8_UNORM, computeUse))
+        for (int l = 0; l < allocLevels; ++l)
+            if (!makeImage(c, pyr[s][l], alw[l], alh[l], lumaFormat, computeUse))
                 return false;
     }
     const VkFormat F16 = VK_FORMAT_R16G16B16A16_SFLOAT;
-    for (int l = 0; l < levels; ++l) {
-        if (!makeImage(c, fieldA[l], bw[l], bh[l], F16, computeUse)) return false;
-        if (!makeImage(c, fieldB[l], bw[l], bh[l], F16, computeUse)) return false;
+    for (int l = 0; l < allocLevels; ++l) {
+        if (!makeImage(c, fieldA[l], abw[l], abh[l], F16, computeUse)) return false;
+        if (!makeImage(c, fieldB[l], abw[l], abh[l], F16, computeUse)) return false;
     }
-    if (!makeImage(c, fieldPrev, bw[0], bh[0], F16, histUse)) return false;
+    if (!makeImage(c, fieldPrev, abw[0], abh[0], F16, histUse)) return false;
     for (int s = 0; s < kRing; ++s) {
-        if (!makeImage(c, vecField[s], lw[0], lh[0], F16, computeUse)) return false;
+        if (!makeImage(c, vecField[s], alw[0], alh[0], F16, computeUse)) return false;
         if (!makeImage(c, scd[s], 1, 1, F16, computeUse | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) return false;
     }
     if (fvk.CmdCopyImageToBuffer) {
@@ -792,8 +871,8 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
         b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         bars.push_back(b);
     };
-    for (int s = 0; s < kRing; ++s) for (int l = 0; l < levels; ++l) toGeneral(pyr[s][l]);
-    for (int l = 0; l < levels; ++l) { toGeneral(fieldA[l]); toGeneral(fieldB[l]); }
+    for (int s = 0; s < kRing; ++s) for (int l = 0; l < allocLevels; ++l) toGeneral(pyr[s][l]);
+    for (int l = 0; l < allocLevels; ++l) { toGeneral(fieldA[l]); toGeneral(fieldB[l]); }
     toGeneral(fieldPrev);
     for (int s = 0; s < kRing; ++s) { toGeneral(vecField[s]); toGeneral(scd[s]); }
     toGeneral(dummy);
@@ -850,7 +929,7 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     for (int s = 0; s < kRing; ++s) {
         dsDown0[s] = allocSet(c, compLayout);
         writeCompute(c, dsDown0[s], scene[s].view, RO, dv, GEN, dv, GEN, pyr[s][0].view);
-        for (int l = 1; l < levels; ++l) {
+        for (int l = 1; l < allocLevels; ++l) {
             dsDownN[s][l] = allocSet(c, compLayout);
             writeCompute(c, dsDownN[s][l], pyr[s][l - 1].view, GEN, dv, GEN, dv, GEN, pyr[s][l].view);
         }
@@ -860,8 +939,8 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     for (int p = 0; p < kRing; ++p) {
         for (int q = 0; q < kRing; ++q) {
             if (p == q) continue;
-            for (int l = 0; l < levels; ++l) {
-                VkImageView coarse = (l < levels - 1) ? fieldB[l + 1].view : dv;
+            for (int l = 0; l < allocLevels; ++l) {
+                VkImageView coarse = (l < allocLevels - 1) ? fieldB[l + 1].view : dv;
                 dsSearch[p][q][l] = allocSet(c, compLayout);
                 writeCompute(c, dsSearch[p][q][l], pyr[p][l].view, GEN, pyr[q][l].view, GEN,
                              coarse, GEN, fieldA[l].view, fieldPrev.view);
@@ -895,8 +974,9 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     haveFieldPrev = false;
     genHead = 0;
     resetDyn();
-    FG_LOGI("resources ready: %ux%u me=%ux%u blocks=%ux%u levels=%d quality=%d timestamps=%d",
-            W, H, lw[0], lh[0], bw[0], bh[0], levels, appliedQuality, (int)tsValid);
+    FG_LOGI("resources ready: %ux%u me=%ux%u/%ux%u blocks=%ux%u levels=%d/%d quality=%d luma=%s timestamps=%d",
+            W, H, lw[0], lh[0], alw[0], alh[0], bw[0], bh[0], levels, allocLevels, appliedQuality,
+            lumaR8 ? "r8" : "rgba8", (int)tsValid);
     return true;
 }
 
@@ -1083,11 +1163,25 @@ void FrameGenState::dispatch(VulkanRendererContext* c, VkCommandBuffer cb, VkPip
 
 void FrameGenState::buildPyramid(VulkanRendererContext* c, VkCommandBuffer cb, int slot) {
     const VkPipelineStageFlags cs = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    DownPC d0{(float)W / (float)lw[0], 1};
+    DownPC d0{};
+    d0.ratio = (float)W / (float)std::max(1u, lw[0]);
+    d0.fromColor = 1;
+    d0.activeDst[0] = (int32_t)lw[0];
+    d0.activeDst[1] = (int32_t)lh[0];
+    d0.srcActive[0] = d0.srcAlloc[0] = (float)W;
+    d0.srcActive[1] = d0.srcAlloc[1] = (float)H;
     dispatch(c, cb, pipeDown, dsDown0[slot], &d0, sizeof(d0), lw[0], lh[0]);
     memBarrier(c, cb, cs, cs, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
     for (int l = 1; l < levels; ++l) {
-        DownPC d{(float)lw[l - 1] / (float)lw[l], 0};
+        DownPC d{};
+        d.ratio = (float)lw[l - 1] / (float)std::max(1u, lw[l]);
+        d.fromColor = 0;
+        d.activeDst[0] = (int32_t)lw[l];
+        d.activeDst[1] = (int32_t)lh[l];
+        d.srcActive[0] = (float)lw[l - 1];
+        d.srcActive[1] = (float)lh[l - 1];
+        d.srcAlloc[0] = (float)alw[l - 1];
+        d.srcAlloc[1] = (float)alh[l - 1];
         dispatch(c, cb, pipeDown, dsDownN[slot][l], &d, sizeof(d), lw[l], lh[l]);
         memBarrier(c, cb, cs, cs, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
@@ -1130,14 +1224,23 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
             pc.mode = 0;
             pc.flags = (coarsest ? kMeWide : kMeCoarse) | (haveFieldPrev ? kMeTemporal : 0);
             if (!coarsest) {
-                pc.coarseScale[0] = (float)lw[l] / (float)lw[l + 1];
-                pc.coarseScale[1] = (float)lh[l] / (float)lh[l + 1];
+                pc.coarseScale[0] = (float)lw[l] / (float)std::max(1u, lw[l + 1]);
+                pc.coarseScale[1] = (float)lh[l] / (float)std::max(1u, lh[l + 1]);
+                pc.coarseBlocks[0] = (int32_t)std::max(1u, bw[l + 1]);
+                pc.coarseBlocks[1] = (int32_t)std::max(1u, bh[l + 1]);
             } else {
                 pc.coarseScale[0] = pc.coarseScale[1] = 1.0f;
+                pc.coarseBlocks[0] = pc.coarseBlocks[1] = 1;
             }
-            pc.tempScale = (float)lw[l] / (float)lw[0];
+            pc.tempScale = (float)lw[l] / (float)std::max(1u, lw[0]);
             pc.lambda = 0.0015f;
             pc.phase = phase;
+            pc.allocSize[0] = (float)alw[l];
+            pc.allocSize[1] = (float)alh[l];
+            pc.blockSize[0] = (int32_t)std::max(1u, bw[l]);
+            pc.blockSize[1] = (int32_t)std::max(1u, bh[l]);
+            pc.tempBlocks[0] = (int32_t)std::max(1u, bw[0]);
+            pc.tempBlocks[1] = (int32_t)std::max(1u, bh[0]);
             dispatch(c, cb, pipeMe, dsSearch[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
             rw();
             pc.mode = 1;
@@ -1153,6 +1256,11 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         sel.zeroBias = 0.008f;
         sel.coherentTh = kCoherentTh[q];
         sel.phase = phase;
+        sel.mode = q == 0 ? 0 : 1;
+        sel.allocSize[0] = (float)alw[0];
+        sel.allocSize[1] = (float)alh[0];
+        sel.blockSize[0] = (int32_t)std::max(1u, bw[0]);
+        sel.blockSize[1] = (int32_t)std::max(1u, bh[0]);
         dispatch(c, cb, pipeSelect, dsSelect[prev][cur], &sel, sizeof(sel), lw[0], lh[0]);
         rw();
     };
@@ -1167,16 +1275,17 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         ipc.confHi = 0.12f;
         ipc.staticTh = kStaticTh[q];
         ipc.fieldT = fieldT;
+        ipc.mode = q;
         dispatch(c, cb, pipeInterp, dsInterp[prev][cur][(genBase + j) % kGenImages], &ipc,
                  sizeof(ipc), W, H);
     };
 
     // A field anchored at the middle frame serves its own phase directly, but
     // other phases would have to invert it, which has no answer where motion
-    // covers or uncovers the background and leaves holes there. Off-middle
-    // phases get their own field instead. Analysis alone (k == 0) keeps the
-    // middle one, which per-vsync interpolation steps from.
-    const bool ownFields = k > 1 || (k == 1 && std::abs(phases[0] - 0.5f) > 0.01f);
+    // covers or uncovers the background and leaves holes there. High X3 builds
+    // one field per phase. Lower levels keep the middle field and let the
+    // interpolator fall back where the two warped samples disagree.
+    const bool ownFields = q == 2 && (k > 1 || (k == 1 && std::abs(phases[0] - 0.5f) > 0.01f));
     const float firstPhase = ownFields ? phases[0] : 0.5f;
     estimate(firstPhase);
 
@@ -1344,8 +1453,10 @@ void FrameGenState::submitInterp(VulkanRendererContext* c, int prev, int cur, fl
     ipc.t = t;
     ipc.confLo = 0.04f;
     ipc.confHi = 0.12f;
-    ipc.staticTh = kStaticTh[std::clamp(appliedQuality, 0, 2)];
+    const int q = std::clamp(appliedQuality, 0, 2);
+    ipc.staticTh = kStaticTh[q];
     ipc.fieldT = 0.5f;
+    ipc.mode = q;
     dispatch(c, cb, pipeInterp, dsInterp[prev][cur][img], &ipc, sizeof(ipc), W, H);
     memBarrier(c, cb, cs, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                VK_ACCESS_SHADER_READ_BIT);
@@ -1711,8 +1822,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         userQuality = quality.load();
         qualityCap = 2;
     }
-    if (W != c->swapchainExt.width || H != c->swapchainExt.height ||
-        appliedQuality != effectiveQuality()) {
+    if (W != c->swapchainExt.width || H != c->swapchainExt.height) {
         vk.DeviceWaitIdle(c->device);
         {
             std::lock_guard<std::mutex> lk(c->renderMutex);
@@ -1729,6 +1839,11 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
         haveClock = false;
         rateCount = 0;
         intervalSamples = 0;
+    }
+    if (appliedQuality != effectiveQuality()) {
+        setActiveGeometry(effectiveQuality());
+        noteQualityChange();
+        FG_LOGI("motion quality %d, me %ux%u", appliedQuality, lw[0], lh[0]);
     }
 
     if (c->requestedPresentMode != VK_PRESENT_MODE_FIFO_KHR) {
