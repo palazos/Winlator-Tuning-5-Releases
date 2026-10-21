@@ -8,6 +8,7 @@
 // is what makes interpolated motion look solid instead of blocky.
 //   mode 0: predictors + local refinement
 //   mode 1: spatial propagation, re-tests the neighbors' vectors
+//   mode 2: copy the search field forward (coarse levels are only predictors)
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D prevTex;
@@ -46,9 +47,13 @@ vec2 toUv(vec2 pixel) {
 
 // Mean absolute luma difference over a 12x12 window around the block, sampled
 // on pixel corners so each bilinear tap averages a 2x2 footprint.
-float blockCost(vec2 center, vec2 v) {
+// maxMean stops the sum once the candidate can no longer win. Remaining taps
+// are non-negative, so a partial sum already past the limit is final.
+float blockCost(vec2 center, vec2 v, float maxMean) {
     vec2 a = center - pc.phase * v;
     vec2 b = center + (1.0 - pc.phase) * v;
+    float ceilSum = maxMean * 36.0;
+    bool bounded = maxMean < 1.0;
     float s = 0.0;
     for (int j = 0; j < 6; ++j) {
         for (int i = 0; i < 6; ++i) {
@@ -57,6 +62,7 @@ float blockCost(vec2 center, vec2 v) {
             float c = textureLod(curTex,  toUv(b + o), 0.0).r;
             s += abs(p - c);
         }
+        if (bounded && s >= ceilSum) return maxMean;
     }
     return s * (1.0 / 36.0);
 }
@@ -67,8 +73,11 @@ float bestScore;
 vec2  refV;
 
 void tryV(vec2 center, vec2 v) {
-    float c = blockCost(center, v);
-    float s = c + pc.lambda * length(v - refV);
+    float penalty = pc.lambda * length(v - refV);
+    float room = bestScore - penalty;
+    if (room <= 0.0) return;
+    float c = blockCost(center, v, room);
+    float s = c + penalty;
     if (s < bestScore) { bestScore = s; bestCost = c; bestV = v; }
 }
 
@@ -92,6 +101,11 @@ void main() {
     if (any(greaterThanEqual(b, fs))) return;
     vec2 center = vec2(b) * kBlock + 0.5 * kBlock;
 
+    if (pc.mode == 2) {
+        imageStore(outField, b, texelFetch(inField, b, 0));
+        return;
+    }
+
     if (pc.mode == 1) {
         vec4 own = texelFetch(inField, b, 0);
         bestV = own.rg;
@@ -105,7 +119,7 @@ void main() {
         // areas keep their own vector instead of flickering between equals.
         for (int i = 0; i < 9; ++i) {
             if (i == 4) continue;
-            float c = blockCost(center, n[i]);
+            float c = blockCost(center, n[i], bestCost - 0.004);
             if (c < bestCost - 0.004) { bestCost = c; bestV = n[i]; }
         }
         // The median of the neighborhood wins ties: smooth fields interpolate
@@ -113,7 +127,7 @@ void main() {
         vec2 med = vec2(med9(n[0].x, n[1].x, n[2].x, n[3].x, n[4].x, n[5].x, n[6].x, n[7].x, n[8].x),
                         med9(n[0].y, n[1].y, n[2].y, n[3].y, n[4].y, n[5].y, n[6].y, n[7].y, n[8].y));
         if (med != bestV) {
-            float c = blockCost(center, med);
+            float c = blockCost(center, med, bestCost + 0.003);
             if (c <= bestCost + 0.003) { bestCost = c; bestV = med; }
         }
         imageStore(outField, b, vec4(bestV, bestCost, 1.0));
@@ -131,7 +145,7 @@ void main() {
     }
 
     bestV = vec2(0.0);
-    bestCost = blockCost(center, bestV);
+    bestCost = blockCost(center, bestV, 2.0);
     bestScore = bestCost + pc.lambda * length(refV);
 
     if (hasCoarse) {

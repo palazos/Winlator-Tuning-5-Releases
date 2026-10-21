@@ -1245,7 +1245,9 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
             pc.tempBlocks[1] = (int32_t)std::max(1u, bh[0]);
             dispatch(c, cb, pipeMe, dsSearch[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
             rw();
-            pc.mode = 1;
+            // Neighbor propagation is what the screen samples. Coarser levels
+            // only feed the next search, so they copy the field instead.
+            pc.mode = (l == 0) ? 1 : 2;
             dispatch(c, cb, pipeMe, dsProp[prev][cur][l], &pc, sizeof(pc), bw[l], bh[l]);
             rw();
         }
