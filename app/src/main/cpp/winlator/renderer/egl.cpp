@@ -1,7 +1,11 @@
 #include "egl.hpp"
 
 #define LOG_TAG "EGLRenderer"
+#ifdef WINLATOR_RELEASE
+#define printf(...) do {} while (0)
+#else
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
+#endif
 
 void EGLRenderer::start() {
     renderingThread = std::thread(&EGLRenderer::renderingThreadLoop, this);

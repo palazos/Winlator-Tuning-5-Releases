@@ -21,9 +21,11 @@ static void* openAdrenotoolsDriver(const char* driverPath, const char* libraryNa
     char tmpdir[512];
     snprintf(tmpdir, sizeof(tmpdir), "%stemp", driverPath);
     mkdir(tmpdir, S_IRWXU | S_IRWXG);
+#ifndef WINLATOR_RELEASE
     __android_log_print(ANDROID_LOG_DEBUG,"Winlator_Renderer",
         "openAdrenotoolsDriver: driverPath=%s lib=%s nativeLibDir=%s tmp=%s",
         driverPath, libraryName, nativeLibDir, tmpdir);
+#endif
     setenv("ADRENOTOOLS_DRIVER_PATH", driverPath, 1);
     setenv("ADRENOTOOLS_DRIVER_NAME", libraryName, 1);
     setenv("ADRENOTOOLS_HOOKS_PATH", nativeLibDir, 1);
@@ -47,8 +49,10 @@ static void* openAdrenotoolsDriver(const char* driverPath, const char* libraryNa
         __android_log_print(ANDROID_LOG_ERROR,"Winlator_Renderer",
             "openAdrenotoolsDriver: adrenotools_open_libvulkan failed");
     } else {
+#ifndef WINLATOR_RELEASE
         __android_log_print(ANDROID_LOG_DEBUG,"Winlator_Renderer",
             "openAdrenotoolsDriver: SUCCESS handle=%p", handle);
+#endif
     }
     return handle;
 }

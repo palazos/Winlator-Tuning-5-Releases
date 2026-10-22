@@ -7,7 +7,11 @@
 #include "stb_image.h"
 
 #define LOG_TAG "Renderer"
+#ifdef WINLATOR_RELEASE
+#define printf(...) do {} while (0)
+#else
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
+#endif
 
 JNICache cache;
 JNIXServer xserver;

@@ -130,13 +130,17 @@ VkPipeline VulkanRendererGetOpaquePipeline(VulkanRendererContext* ctx) {
     state.attempted = true;
     state.pipeline = createOpaquePipeline(ctx);
     if (state.pipeline != VK_NULL_HANDLE) {
+#ifndef WINLATOR_RELEASE
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
             "RendererOpt: USING opaque window pipeline (blend OFF; cursor alpha isolated)");
+#endif
         return state.pipeline;
     }
 
+#ifndef WINLATOR_RELEASE
     __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
         "RendererOpt: SKIPPED opaque pipeline - falling back to alpha-blended window pipeline");
+#endif
     return ctx->pipeline;
 }
 

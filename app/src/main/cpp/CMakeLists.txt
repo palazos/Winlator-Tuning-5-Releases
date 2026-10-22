@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project(Winlator)
 
+# Release builds pass this so feature logs are compiled out, not merely skipped.
+option(WINLATOR_RELEASE "Strip diagnostic logs" OFF)
+
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function-declaration")
 
 add_subdirectory(OpenXR-SDK)
@@ -35,6 +38,9 @@ add_library(winlator SHARED
 )
 
 target_compile_options(winlator PRIVATE -Wall -Wextra)
+if(WINLATOR_RELEASE)
+    target_compile_definitions(winlator PRIVATE WINLATOR_RELEASE)
+endif()
 target_include_directories(winlator PRIVATE winlator/renderer winlator/renderer/effectcomposer)
 
 target_link_libraries(winlator
@@ -268,6 +274,9 @@ set_target_properties(vulkan_renderer PROPERTIES
 target_compile_options(vulkan_renderer PRIVATE
         -Wall -Wextra -fvisibility=hidden
 )
+if(WINLATOR_RELEASE)
+    target_compile_definitions(vulkan_renderer PRIVATE WINLATOR_RELEASE)
+endif()
 
 target_link_libraries(vulkan_renderer
         log

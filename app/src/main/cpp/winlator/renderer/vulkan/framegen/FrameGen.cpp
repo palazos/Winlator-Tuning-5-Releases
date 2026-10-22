@@ -18,8 +18,13 @@
 #include "fg_copy_comp.h"
 
 #define FG_TAG "Winlator_FrameGen"
+#ifdef WINLATOR_RELEASE
+#define FG_LOGI(...) do {} while (0)
+#define FG_LOGE(...) do {} while (0)
+#else
 #define FG_LOGI(...) __android_log_print(ANDROID_LOG_INFO, FG_TAG, __VA_ARGS__)
 #define FG_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, FG_TAG, __VA_ARGS__)
+#endif
 
 namespace {
 

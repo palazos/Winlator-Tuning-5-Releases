@@ -2,7 +2,11 @@
 #include "color_swap_spv.h"
 
 #define LOG_TAG "EffectComposer"
+#ifdef WINLATOR_RELEASE
+#define printf(...) do {} while (0)
+#else
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
+#endif
 
 static bool enable_validation = false;
 

@@ -104,8 +104,8 @@ android {
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
-        versionCode 20
-        versionName "4.1"
+        versionCode 21
+        versionName "0.1.2"
 
         // External native build from Winlator
         externalNativeBuild {
@@ -141,6 +141,11 @@ android {
             minifyEnabled false
             signingConfig signingConfigs.debug
             crunchPngs false
+            externalNativeBuild {
+                cmake {
+                    arguments "-DWINLATOR_RELEASE=ON"
+                }
+            }
         }
     }
 
@@ -165,6 +170,17 @@ android {
     buildFeatures {
         prefab = true
         compose = true
+        buildConfig = true
+    }
+}
+
+composeCompiler {
+    includeSourceInformation = false
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    if (name.toLowerCase().contains("release")) {
+        kotlinOptions.freeCompilerArgs += ["-Xno-source-debug-extension"]
     }
 }
 
