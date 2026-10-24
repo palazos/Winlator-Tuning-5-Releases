@@ -100,6 +100,7 @@ import com.winlator.cmod.widget.WinlatorHUD;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.widget.LogView;
 import com.winlator.cmod.widget.MagnifierView;
+import com.winlator.cmod.touchsim.TouchSimSidebar;
 import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.widget.XServerRendererView;
 import com.winlator.cmod.widget.XServerView;
@@ -1480,8 +1481,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 isRelativeMouseMovement = checked;
                 if (xServer != null)
                     xServer.setRelativeMouseMovement(isRelativeMouseMovement);
+                TouchSimSidebar.onRelativeMouseChanged(checked);
             });
         }
+        TouchSimSidebar.attach(this, swRelativeMouse);
 
         Switch swDisableMouse = findViewById(R.id.SWDisableMouse);
         if (swDisableMouse != null) {

@@ -710,6 +710,29 @@
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
                 <Switch
+                    android:id="@+id/SWTouchSim"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/sidebar_card"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Touch Screen"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+                <Switch
+                    android:id="@+id/SWTouchSimAutoclick"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/sidebar_card"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:enabled="false"
+                    android:text="Autoclick"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+                <Switch
                     android:id="@+id/SWDisableMouse"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"

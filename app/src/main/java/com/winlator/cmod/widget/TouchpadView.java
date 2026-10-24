@@ -18,6 +18,7 @@ import android.widget.FrameLayout;
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.R;
+import com.winlator.cmod.touchsim.TouchSimSession;
 import com.winlator.cmod.core.AppUtils;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
@@ -180,11 +181,17 @@ public class TouchpadView extends View {
 
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS) {
             return handleStylusEvent(event);
-        } else if (isTouchscreenMode) {
-            return handleTouchscreenEvent(event);
-        } else {
-            return handleTouchpadEvent(event);
         }
+        if (TouchSimSession.handle(event, xServer, this::mapToGuest)) return true;
+        if (isTouchscreenMode) {
+            return handleTouchscreenEvent(event);
+        }
+        return handleTouchpadEvent(event);
+    }
+
+    public int[] mapToGuest(float x, float y) {
+        float[] transformedPoint = XForm.transformPoint(xform, x, y);
+        return new int[]{(int) transformedPoint[0], (int) transformedPoint[1]};
     }
 
     private void resetTouchscreenTimeout() {
