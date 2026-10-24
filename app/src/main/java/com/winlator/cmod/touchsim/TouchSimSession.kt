@@ -63,6 +63,9 @@ object TouchSimSession {
     fun isActive(): Boolean = TouchSimFeature.ENABLED && active
 
     @JvmStatic
+    fun isAutoClick(): Boolean = autoClick
+
+    @JvmStatic
     fun setAutoClick(enabled: Boolean) {
         autoClick = enabled
     }
