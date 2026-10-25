@@ -34,6 +34,7 @@ object TouchSimSession {
     private var phase = Phase.IDLE
     private var primaryId = -1
     private var leftDown = false
+    private var autoButton = Pointer.Button.BUTTON_LEFT
     private var leftArm = LeftArm.NONE
     private var extraFingers = false
     private var pendingRight = false
@@ -68,6 +69,17 @@ object TouchSimSession {
     @JvmStatic
     fun setAutoClick(enabled: Boolean) {
         autoClick = enabled
+    }
+
+    @JvmStatic
+    fun setAutoButtonRight(right: Boolean) {
+        val next = if (right) Pointer.Button.BUTTON_RIGHT else Pointer.Button.BUTTON_LEFT
+        if (next == autoButton) return
+        val server = serverRef?.get()
+        val wasDown = leftDown
+        if (wasDown && server != null) releaseLeft(server)
+        autoButton = next
+        if (wasDown && server != null) pressLeft(server)
     }
 
     @JvmStatic
@@ -224,13 +236,13 @@ object TouchSimSession {
 
     private fun pressLeft(xServer: XServer) {
         if (leftDown || xServer.isMouseDisabled()) return
-        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT)
+        xServer.injectPointerButtonPress(autoButton)
         leftDown = true
     }
 
     private fun releaseLeft(xServer: XServer) {
         if (!leftDown || xServer.isMouseDisabled()) return
-        xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT)
+        xServer.injectPointerButtonRelease(autoButton)
         leftDown = false
     }
 

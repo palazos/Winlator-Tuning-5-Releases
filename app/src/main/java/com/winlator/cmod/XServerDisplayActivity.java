@@ -695,6 +695,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             String savedAutoClick = gameExtra("touchSimAutoclick");
             TouchSimSidebar.attach(this, savedRelativeMouse, "1".equals(gameExtra("touchSim")),
                     savedAutoClick == null || "1".equals(savedAutoClick),
+                    "right".equals(gameExtra("touchSimButton")),
                     new TouchSimSidebar.Persistence() {
                         @Override
                         public void onTouchEnabled(boolean enabled) {
@@ -704,6 +705,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         @Override
                         public void onAutoClick(boolean enabled) {
                             gameExtraPut("touchSimAutoclick", enabled ? "1" : "0");
+                        }
+
+                        @Override
+                        public void onAutoButton(boolean right) {
+                            gameExtraPut("touchSimButton", right ? "right" : null);
                         }
                     });
             Executors.newSingleThreadExecutor().execute(() -> {

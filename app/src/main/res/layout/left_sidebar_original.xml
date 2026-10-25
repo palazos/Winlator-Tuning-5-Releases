@@ -709,29 +709,55 @@
                     android:text="Relative Mouse"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
-                <Switch
-                    android:id="@+id/SWTouchSim"
+                <LinearLayout
+                    android:id="@+id/LLTouchSim"
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:orientation="vertical"
                     android:background="@drawable/sidebar_card"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
-                    android:text="Touch Screen"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp" />
-                <Switch
-                    android:id="@+id/SWTouchSimAutoclick"
-                    android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/sidebar_card"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:enabled="false"
-                    android:text="Autoclick"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp" />
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <Switch
+                        android:id="@+id/SWTouchSim"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="Touch Screen"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+                    <Switch
+                        android:id="@+id/SWTouchSimAutoclick"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:enabled="false"
+                        android:text="Autoclick"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+                    <LinearLayout
+                        android:id="@+id/LLTouchSimButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:id="@+id/TVTouchSimButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Button"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                        <Spinner
+                            android:id="@+id/SPTouchSimButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/sidebar_spinner"
+                            android:spinnerMode="dropdown" />
+                    </LinearLayout>
+                </LinearLayout>
                 <Switch
                     android:id="@+id/SWDisableMouse"
                     android:layout_width="match_parent"
