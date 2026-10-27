@@ -27,7 +27,7 @@
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="@color/colorPrimary"
-                    android:text="Winlator CMOD" />
+                    android:text="Winlator Dildo" />
 
                 <TextView
                     android:id="@+id/TVWebpage"
