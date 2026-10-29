@@ -41,6 +41,7 @@ public class SeekBar extends AppCompatImageView {
     private String suffix;
     private DecimalFormat decimalFormat;
     private OnValueChangeListener onValueChangeListener;
+    private boolean showValue = true;
 
     public SeekBar(Context context, AttributeSet attrs) {
         this(context, attrs, 0);
@@ -149,6 +150,11 @@ public class SeekBar extends AppCompatImageView {
         this.onValueChangeListener = onValueChangeListener;
     }
 
+    public void setShowValue(boolean showValue) {
+        this.showValue = showValue;
+        postInvalidate();
+    }
+
     @Override
     protected synchronized void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -177,11 +183,13 @@ public class SeekBar extends AppCompatImageView {
         paint.setColor(getThumbHoleColor());
         canvas.drawCircle(thumbX, centerY, thumbRadius * 0.5f, paint);
 
-        String valueText = decimalFormat.format(getValue()) + (suffix != null ? suffix : "");
-        paint.setColor(textColor);
-        paint.setTextSize(textSize);
-        paint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(valueText, thumbX, centerY - thumbRadius - textSize / 2, paint);
+        if (showValue && decimalFormat != null) {
+            String valueText = decimalFormat.format(getValue()) + (suffix != null ? suffix : "");
+            paint.setColor(textColor);
+            paint.setTextSize(textSize);
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(valueText, thumbX, centerY - thumbRadius - textSize / 2, paint);
+        }
 
         if (glossyEffectGradient == null) {
             glossyEffectGradient = new LinearGradient(

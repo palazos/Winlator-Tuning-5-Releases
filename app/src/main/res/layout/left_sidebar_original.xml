@@ -757,6 +757,25 @@
                             android:background="@drawable/sidebar_spinner"
                             android:spinnerMode="dropdown" />
                     </LinearLayout>
+                    <Switch
+                        android:id="@+id/SWTouchSimScrollInvert"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="Invert Scroll"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+                    <TextView
+                        android:id="@+id/TVTouchSimScroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Scroll Sensitivity"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+                    <com.winlator.cmod.widget.SeekBar
+                        android:id="@+id/SBTouchSimScroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp" />
                 </LinearLayout>
                 <Switch
                     android:id="@+id/SWDisableMouse"

@@ -10,12 +10,15 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import com.winlator.cmod.R
+import com.winlator.cmod.widget.SeekBar
 
 object TouchSimSidebar {
     interface Persistence {
         fun onTouchEnabled(enabled: Boolean)
         fun onAutoClick(enabled: Boolean)
         fun onAutoButton(right: Boolean)
+        fun onScrollInverted(inverted: Boolean)
+        fun onScrollSensitivity(level: Int)
     }
 
     private var updating = false
@@ -25,6 +28,9 @@ object TouchSimSidebar {
     private var buttonRow: View? = null
     private var buttonLabel: TextView? = null
     private var buttonSpinner: Spinner? = null
+    private var scrollSwitch: Switch? = null
+    private var scrollLabel: TextView? = null
+    private var scrollBar: SeekBar? = null
     private var persistence: Persistence? = null
 
     @JvmStatic
@@ -34,6 +40,8 @@ object TouchSimSidebar {
         initialTouch: Boolean,
         initialAuto: Boolean,
         initialButtonRight: Boolean,
+        initialScrollInverted: Boolean,
+        initialScrollSensitivity: Int,
         persistence: Persistence?
     ) {
         val card = activity.findViewById<View>(R.id.LLTouchSim)
@@ -42,11 +50,17 @@ object TouchSimSidebar {
         val row = activity.findViewById<View>(R.id.LLTouchSimButton)
         val label = activity.findViewById<TextView>(R.id.TVTouchSimButton)
         val spinner = activity.findViewById<Spinner>(R.id.SPTouchSimButton)
+        val invert = activity.findViewById<Switch>(R.id.SWTouchSimScrollInvert)
+        val scrollText = activity.findViewById<TextView>(R.id.TVTouchSimScroll)
+        val sensitivity = activity.findViewById<SeekBar>(R.id.SBTouchSimScroll)
         touchSwitch = touch
         autoSwitch = auto
         buttonRow = row
         buttonLabel = label
         buttonSpinner = spinner
+        scrollSwitch = invert
+        scrollLabel = scrollText
+        scrollBar = sensitivity
         this.persistence = persistence
         if (!TouchSimFeature.ENABLED || touch == null || auto == null) {
             card?.visibility = View.GONE
@@ -56,6 +70,8 @@ object TouchSimSidebar {
         // Remember autoclick even while the mode is off, so the next enable restores it.
         TouchSimSession.setAutoClick(initialAuto)
         TouchSimSession.setAutoButtonRight(initialButtonRight)
+        TouchSimSession.setScrollInverted(initialScrollInverted)
+        TouchSimSession.setScrollSensitivity(initialScrollSensitivity)
         TouchSimSession.setActive(initialTouch)
         touch.isChecked = initialTouch
         auto.isEnabled = initialTouch
@@ -95,6 +111,29 @@ object TouchSimSidebar {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
             spinner.post { updating = false }
+        }
+        if (invert != null) {
+            updating = true
+            invert.isChecked = initialScrollInverted
+            updating = false
+            invert.setOnCheckedChangeListener { _, checked ->
+                if (updating) return@setOnCheckedChangeListener
+                TouchSimSession.setScrollInverted(checked)
+                persistence?.onScrollInverted(checked)
+            }
+        }
+        if (sensitivity != null) {
+            sensitivity.minValue = 1f
+            sensitivity.maxValue = 10f
+            sensitivity.step = 1f
+            sensitivity.setShowValue(false)
+            sensitivity.value = initialScrollSensitivity.toFloat()
+            sensitivity.setOnValueChangeListener { _, value, isFinal ->
+                if (updating) return@setOnValueChangeListener
+                val level = value.toInt()
+                TouchSimSession.setScrollSensitivity(level)
+                if (isFinal) persistence?.onScrollSensitivity(level)
+            }
         }
         syncButtonRow()
 
@@ -144,10 +183,18 @@ object TouchSimSidebar {
     }
 
     private fun syncButtonRow() {
-        val enabled = touchSwitch?.isChecked == true && autoSwitch?.isChecked == true
-        buttonSpinner?.isEnabled = enabled
-        buttonLabel?.isEnabled = enabled
-        buttonRow?.alpha = if (enabled) 1f else 0.45f
+        val touchOn = touchSwitch?.isChecked == true
+        val buttonOn = touchOn && autoSwitch?.isChecked == true
+        buttonSpinner?.isEnabled = buttonOn
+        buttonLabel?.isEnabled = buttonOn
+        buttonRow?.alpha = if (buttonOn) 1f else 0.45f
+        scrollSwitch?.isEnabled = touchOn
+        scrollLabel?.isEnabled = touchOn
+        scrollBar?.isEnabled = touchOn
+        val scrollAlpha = if (touchOn) 1f else 0.45f
+        scrollSwitch?.alpha = scrollAlpha
+        scrollLabel?.alpha = scrollAlpha
+        scrollBar?.alpha = scrollAlpha
     }
 
     @JvmStatic

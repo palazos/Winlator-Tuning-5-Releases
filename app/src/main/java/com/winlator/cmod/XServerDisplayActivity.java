@@ -693,9 +693,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
             setupUI();
             setupSidebarInputControls();
             String savedAutoClick = gameExtra("touchSimAutoclick");
+            String savedScroll = gameExtra("touchSimScroll");
+            int scrollSensitivity = 5;
+            if (savedScroll != null) {
+                try {
+                    scrollSensitivity = Integer.parseInt(savedScroll);
+                } catch (NumberFormatException ignored) {
+                }
+            }
             TouchSimSidebar.attach(this, savedRelativeMouse, "1".equals(gameExtra("touchSim")),
                     savedAutoClick == null || "1".equals(savedAutoClick),
                     "right".equals(gameExtra("touchSimButton")),
+                    "1".equals(gameExtra("touchSimScrollInvert")),
+                    scrollSensitivity,
                     new TouchSimSidebar.Persistence() {
                         @Override
                         public void onTouchEnabled(boolean enabled) {
@@ -710,6 +720,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         @Override
                         public void onAutoButton(boolean right) {
                             gameExtraPut("touchSimButton", right ? "right" : null);
+                        }
+
+                        @Override
+                        public void onScrollInverted(boolean inverted) {
+                            gameExtraPut("touchSimScrollInvert", inverted ? "1" : null);
+                        }
+
+                        @Override
+                        public void onScrollSensitivity(int level) {
+                            gameExtraPut("touchSimScroll", level == 5 ? null : String.valueOf(level));
                         }
                     });
             Executors.newSingleThreadExecutor().execute(() -> {
