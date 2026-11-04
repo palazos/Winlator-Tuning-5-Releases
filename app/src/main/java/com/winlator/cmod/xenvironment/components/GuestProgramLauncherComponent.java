@@ -113,7 +113,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
         File rootDir = imageFs.getRootDir();
 
-        if (!box64Version.equals(container.getExtra("box64Version"))) {
+        if (box64Version != null && !box64Version.equals(container.getExtra("box64Version"))) {
             boolean applied = applyRuntimeContent(
                     ContentProfile.ContentType.CONTENT_TYPE_BOX64,
                     box64Version,
@@ -151,7 +151,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         Log.d("GuestProgramLauncherComponent", "box64Version in use: " + wowbox64Version);
         Log.d("GuestProgramLauncherComponent", "fexcoreVersion in use: " + fexcoreVersion);
 
-        if (!wowbox64Version.equals(container.getExtra("box64Version"))) {
+        if (wowbox64Version != null && !wowbox64Version.equals(container.getExtra("box64Version"))) {
             boolean applied = applyRuntimeContent(
                     ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64,
                     wowbox64Version,
@@ -170,7 +170,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
                 ContentProfile.ContentType.CONTENT_TYPE_FEXCORE, fexcoreVersion);
         boolean fexcoreFilesMissing = fexcoreProfile != null
                 && !contentsManager.isContentApplied(fexcoreProfile);
-        if (!fexcoreVersion.equals(container.getExtra("fexcoreVersion")) || fexcoreFilesMissing) {
+        if (fexcoreVersion != null && (!fexcoreVersion.equals(container.getExtra("fexcoreVersion")) || fexcoreFilesMissing)) {
             if (fexcoreFilesMissing) {
                 Log.w("GuestProgramLauncherComponent",
                         "FEXCore files are missing or incomplete; reapplying " + fexcoreVersion);
