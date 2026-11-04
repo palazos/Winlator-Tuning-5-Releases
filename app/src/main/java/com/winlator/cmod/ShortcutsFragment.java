@@ -50,6 +50,8 @@ import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.games.ScanGamesController;
 import com.winlator.cmod.games.TreeUriResolver;
 import com.winlator.cmod.ui.library.LibraryCallbacks;
+import com.winlator.cmod.steam.core.SteamFeature;
+import com.winlator.cmod.steam.ui.SteamEntry;
 import com.winlator.cmod.vpn.core.VpnFeature;
 import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
 import com.winlator.cmod.ui.library.LibraryComposeBinding;
@@ -224,7 +226,14 @@ public class ShortcutsFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (SteamFeature.ENABLED) SteamEntry.setOnLibraryChanged(this::loadShortcutsList);
         if (manager != null && libraryController != null) loadShortcutsList();
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (SteamFeature.ENABLED) SteamEntry.setOnLibraryChanged(null);
+        super.onDestroyView();
     }
 
     @Nullable
@@ -313,6 +322,11 @@ public class ShortcutsFragment extends Fragment {
             roomsItem.setIcon(R.drawable.vpn_ic_rooms);
             roomsItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         }
+        if (SteamFeature.ENABLED) {
+            MenuItem steamItem = menu.add(0, SteamEntry.MENU_ID, 5, "Steam");
+            steamItem.setIcon(R.drawable.steam_ic_steam);
+            steamItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        }
 
         MainActivity activity = (MainActivity) requireActivity();
         SubMenu moreMenu = menu.addSubMenu(0, MENU_MORE, 5, "More");
@@ -349,6 +363,10 @@ public class ShortcutsFragment extends Fragment {
         }
         if (item.getItemId() == VpnRoomsEntry.MENU_ID) {
             VpnRoomsEntry.show(requireContext());
+            return true;
+        }
+        if (item.getItemId() == SteamEntry.MENU_ID) {
+            SteamEntry.show(requireContext());
             return true;
         }
         MainActivity activity = (MainActivity) requireActivity();

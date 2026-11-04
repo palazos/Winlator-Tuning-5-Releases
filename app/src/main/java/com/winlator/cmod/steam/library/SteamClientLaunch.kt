@@ -1,0 +1,160 @@
+package com.winlator.cmod.steam.library
+
+import android.content.Context
+import android.util.Log
+import com.winlator.cmod.container.Container
+import com.winlator.cmod.core.FileUtils
+import com.winlator.cmod.steam.core.SteamFeature
+import com.winlator.cmod.steam.core.SteamStore
+import java.io.File
+
+// The game needs a signed-in Steam process, not the official client window.
+// steamhost.exe loads steamclient.dll, signs in with the stored session, and starts the game.
+object SteamClientLaunch {
+    @JvmStatic
+    fun clientDir(context: Context, container: Container): File? {
+        if (!SteamFeature.ENABLED) return null
+        val library = SteamStore.libraryDir(context) ?: return null
+        if (!owns(context, container)) return null
+        return File(library, ".steam/client")
+    }
+
+    @JvmStatic
+    fun prepare(context: Context, container: Container, startCommand: String, appId: String): String {
+        if (!SteamFeature.ENABLED) return startCommand
+        val library = SteamStore.libraryDir(context) ?: return startCommand
+        if (!owns(context, container)) return startCommand
+        val letter = driveLetter(container, library) ?: return startCommand
+        val root = File(library, ".steam")
+        val setup = File(root, "SteamSetup.exe")
+        val client = File(root, "client/steam.exe")
+        if (!client.isFile && !setup.isFile) return startCommand
+        val drive = File(container.rootDir, ".wine/drive_c")
+        drive.mkdirs()
+        if (!copyHost(context, drive)) return startCommand
+        val id = appId.filter { it.isDigit() }
+        val files = if (gameFilesReady(startCommand)) "ok" else "bad"
+        // steamclient reads this when the game process has no SteamAppId.
+        // Without it GetAppID is 0 and the game reports that Steam is not running.
+        writeAppId(startCommand, id)
+        val gameDir = windowsGameDir(letter, library, startCommand)
+        FileUtils.writeString(
+            File(drive, "steam-host.txt"),
+            launchFile(context, letter, id, startCommand, files, gameDir),
+        )
+        if (client.isFile) return "C:\\steamhost.exe C:\\steam-host.txt"
+        val bat = File(drive, "steam-start.bat")
+        FileUtils.writeString(bat, setupScript(letter))
+        return "cmd /c C:\\steam-start.bat"
+    }
+
+    private fun owns(context: Context, container: Container): Boolean {
+        val saved = SteamStore.containerId(context)
+        return container.id == saved || (saved < 0 && container.name == "Steam")
+    }
+
+    private fun driveLetter(container: Container, library: String): String? {
+        val want = library.trimEnd('/')
+        for (drive in container.drivesIterator()) {
+            val letter = drive[0]
+            val path = drive[1].trimEnd('/')
+            if (path == want) return letter
+        }
+        return null
+    }
+
+    private fun copyHost(context: Context, drive: File): Boolean {
+        return try {
+            context.assets.open("steam/steamhost.exe").use { input ->
+                File(drive, "steamhost.exe").outputStream().use { output -> input.copyTo(output) }
+            }
+            true
+        } catch (error: Exception) {
+            Log.w("WinlatorSteam", "Could not install steamhost.exe", error)
+            false
+        }
+    }
+
+    private fun launchFile(
+        context: Context,
+        letter: String,
+        appId: String,
+        startCommand: String,
+        files: String,
+        gameDir: String,
+    ): String {
+        val account = SteamStore.account(context).orEmpty()
+        val token = SteamStore.refreshToken(context).orEmpty()
+        val steamId = SteamStore.steamId(context) ?: "0"
+        return "account=$account\r\n" +
+            "token=$token\r\n" +
+            "steamid=$steamId\r\n" +
+            "appid=$appId\r\n" +
+            "client=$letter:\\.steam\\client\r\n" +
+            "gamedir=$gameDir\r\n" +
+            "files=$files\r\n" +
+            "command=$startCommand\r\n"
+    }
+
+    private fun writeAppId(startCommand: String, appId: String) {
+        if (appId.isEmpty()) return
+        val dir = gameDirectory(startCommand) ?: return
+        try {
+            File(dir, "steam_appid.txt").writeText("$appId\n")
+        } catch (error: Exception) {
+            Log.w("WinlatorSteam", "Could not write steam_appid.txt", error)
+        }
+    }
+
+    private fun windowsGameDir(letter: String, library: String, startCommand: String): String {
+        val dir = gameDirectory(startCommand) ?: return ""
+        val root = library.trimEnd('/')
+        val full = dir.absolutePath.trimEnd('/')
+        if (!full.startsWith(root)) return ""
+        val relative = full.substring(root.length).trimStart('/').replace('/', '\\')
+        return if (relative.isEmpty()) "$letter:\\" else "$letter:\\$relative"
+    }
+
+    // steam_api.dll is created at full size before its bytes arrive. A failed
+    // write leaves a file that is not a DLL, and the game exits as soon as it loads.
+    private fun gameFilesReady(startCommand: String): Boolean {
+        val dir = gameDirectory(startCommand) ?: return true
+        val apis = listOf(File(dir, "steam_api.dll"), File(dir, "steam_api64.dll")).filter { it.isFile }
+        if (apis.isEmpty()) return true
+        return apis.all { startsWithMz(it) }
+    }
+
+    private fun gameDirectory(startCommand: String): File? {
+        val marker = "/dir "
+        val at = startCommand.indexOf(marker)
+        if (at < 0) return null
+        val rest = startCommand.substring(at + marker.length).trim()
+        val path = if (rest.startsWith("\"")) {
+            val end = rest.indexOf('"', 1)
+            if (end < 0) return null
+            rest.substring(1, end)
+        } else {
+            val end = rest.indexOf(' ')
+            if (end < 0) rest else rest.substring(0, end)
+        }
+        return if (path.isEmpty()) null else File(path)
+    }
+
+    private fun startsWithMz(file: File): Boolean {
+        return try {
+            file.inputStream().use { input ->
+                val header = ByteArray(2)
+                input.read(header) == 2 && header[0] == 'M'.code.toByte() && header[1] == 'Z'.code.toByte()
+            }
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    private fun setupScript(letter: String): String {
+        val root = "$letter:\\.steam"
+        return "@echo off\r\n" +
+            "$root\\SteamSetup.exe /S /D=$root\\client\r\n" +
+            "C:\\steamhost.exe C:\\steam-host.txt\r\n"
+    }
+}

@@ -25,6 +25,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <!-- largeHeap: Steam depot download keeps chunk buffers past the 256MB heap. -->
     <application
         android:label="Winlator Tuning"
         android:icon="@mipmap/ic_launcher"
@@ -35,6 +36,7 @@
         android:allowBackup="false"
         android:allowAudioPlaybackCapture="true"
         android:hardwareAccelerated="true"
+        android:largeHeap="true"
         android:supportsRtl="true"
         tools:ignore="DataExtractionRules,GoogleAppIndexingWarning">
 
@@ -81,6 +83,12 @@
         </activity>
 
         <activity android:name="com.winlator.cmod.BigPictureActivity" android:theme="@style/Theme.AppCompat" android:exported="false" />
+
+        <!-- Steam: folder picker. Removing the steam package removes this activity. -->
+        <activity
+            android:name="com.winlator.cmod.steam.ui.SteamDirectoryActivity"
+            android:theme="@style/AppTheme.Dark"
+            android:exported="false" />
 
         <activity
             android:name="com.winlator.cmod.XServerDisplayActivity"

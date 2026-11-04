@@ -1,0 +1,10 @@
+dependencies {
+    implementation 'in.dragonbra:javasteam:1.8.0'
+    implementation 'in.dragonbra:javasteam-depotdownloader:1.8.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'org.bouncycastle:bcprov-jdk15on:1.68'
+    implementation 'org.tukaani:xz:1.10'
+}
+
+// OkHttp 5 and jspecify both ship this manifest. The APK only needs one.
+android.packagingOptions.resources.excludes.add("META-INF/versions/9/OSGI-INF/MANIFEST.MF")

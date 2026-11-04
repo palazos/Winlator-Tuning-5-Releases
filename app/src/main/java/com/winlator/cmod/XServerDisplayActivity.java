@@ -86,6 +86,9 @@ import com.winlator.cmod.core.WineThemeManager;
 import com.winlator.cmod.core.WineUtils;
 import com.winlator.cmod.core.WinlatorLogcatLogger;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
+import com.winlator.cmod.steam.core.SteamFeature;
+import com.winlator.cmod.steam.library.SteamClientLaunch;
+import com.winlator.cmod.steam.library.SteamPackages;
 import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.InputControlsManager;
 import com.winlator.cmod.math.Mathf;
@@ -733,6 +736,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         }
                     });
             Executors.newSingleThreadExecutor().execute(() -> {
+                if (SteamFeature.ENABLED) {
+                    SteamPackages.ensureCurrent(this, container, preloaderDialog::setLaunchStatus);
+                }
                 setupWineSystemFiles();
                 extractGraphicsDriverFiles();
                 changeWineAudioDriver();
@@ -1165,7 +1171,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             guestProgramLauncherComponent.setContainer(this.container);
             guestProgramLauncherComponent.setWineInfo(this.wineInfo);
 
-            String guestExecutable = "wine explorer /desktop=shell," + xServer.screenInfo + " " + getWineStartCommand();
+            String startCommand = getWineStartCommand();
+            if (SteamFeature.ENABLED) {
+                String appId = shortcut != null ? shortcut.getExtra("steamAppId", "") : "";
+                startCommand = SteamClientLaunch.prepare(this, container, startCommand, appId);
+            }
+            String guestExecutable = "wine explorer /desktop=shell," + xServer.screenInfo + " " + startCommand;
 
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
@@ -2758,13 +2769,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         extractOpenGLDriver(rootDir);
 
-        if (!"System".equals(adrenoToolsDriverId)) {
+        if (adrenoToolsDriverId != null && !adrenoToolsDriverId.isEmpty() && !"System".equals(adrenoToolsDriverId)) {
             AdrenotoolsManager adrenotoolsManager = new AdrenotoolsManager(this);
             adrenotoolsManager.setDriverById(envVars, imageFs, adrenoToolsDriverId);
         }
 
         String vulkanVersion = graphicsDriverConfig.get("vulkanVersion");
-        String vulkanVersionPatch = GPUInformation.getVulkanVersion(adrenoToolsDriverId, this).split("\\.")[2];
+        // A missing driver id makes the native query return "Unknown", which has no patch number.
+        String reportedVulkan = GPUInformation.getVulkanVersion(adrenoToolsDriverId, this);
+        String[] vulkanParts = reportedVulkan == null ? new String[0] : reportedVulkan.split("\\.");
+        String vulkanVersionPatch = vulkanParts.length > 2 ? vulkanParts[2] : "0";
         vulkanVersion = vulkanVersion + "." + vulkanVersionPatch;
         envVars.put("WRAPPER_VK_VERSION", vulkanVersion);
 

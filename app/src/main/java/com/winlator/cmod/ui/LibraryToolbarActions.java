@@ -13,6 +13,7 @@ import androidx.fragment.app.Fragment;
 import com.winlator.cmod.MainActivity;
 import com.winlator.cmod.R;
 import com.winlator.cmod.ShortcutsFragment;
+import com.winlator.cmod.steam.ui.SteamEntry;
 import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
 
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ public final class LibraryToolbarActions {
             MENU_SEARCH,
             MENU_FILE_MANAGER,
             MENU_VIEW_MODE,
+            SteamEntry.MENU_ID,
             VpnRoomsEntry.MENU_ID,
             MENU_MORE
     };
@@ -91,7 +93,7 @@ public final class LibraryToolbarActions {
         for (int wantedId : DESIRED_ORDER) {
             View match = findActionView(actionMenu, wantedId);
             if (match == null) {
-                if (wantedId == VpnRoomsEntry.MENU_ID) continue;
+                if (wantedId == VpnRoomsEntry.MENU_ID || wantedId == SteamEntry.MENU_ID) continue;
                 return;
             }
             targetViews.add(match);

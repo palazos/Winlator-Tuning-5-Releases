@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
+import com.winlator.cmod.steam.ui.SteamTopIcon
 import com.winlator.cmod.vpn.ui.VpnRoomsTopIcon
 
 @Composable
@@ -87,6 +88,7 @@ internal fun LibraryRootWithoutEmptyDescription(
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.weight(1f))
+                SteamTopIcon()
                 VpnRoomsTopIcon()
                 LibraryTopIcon(Icons.Outlined.Home, true) {}
                 LibraryTopIcon(Icons.Outlined.SportsEsports, false) { activity?.navigateToMainDestination(R.id.main_menu_input_controls) }

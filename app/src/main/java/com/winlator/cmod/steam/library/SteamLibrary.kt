@@ -1,0 +1,346 @@
+package com.winlator.cmod.steam.library
+
+import android.content.Context
+import android.util.Log
+import com.winlator.cmod.container.Container
+import com.winlator.cmod.container.ContainerManager
+import com.winlator.cmod.contents.ContentsManager
+import com.winlator.cmod.core.DefaultVersion
+import com.winlator.cmod.core.FileUtils
+import com.winlator.cmod.core.GPUInformation
+import com.winlator.cmod.core.ProtonPackageManager
+import com.winlator.cmod.steam.core.SteamStore
+import com.winlator.cmod.steam.session.SteamGame
+import com.winlator.cmod.xenvironment.ImageFs
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import android.os.Handler
+import android.os.Looper
+
+// The Steam container is created after login. It uses Proton 11 ARM64EC, not the
+// bundled Proton 9: the current Steam client is a new Chromium build and Wine 9
+// does not keep up with it. x86_64 Proton is the wrong build for this device.
+// Startup stays normal so a later Steam client is not killed on boot.
+object SteamLibrary {
+    private const val TAG = "WinlatorSteam"
+    private const val CONTAINER_NAME = "Steam"
+    private const val PROTON_ID = "proton-11.0-1-arm64ec"
+    private const val STEAM_SETUP_URL = "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe"
+
+    fun prepareContainer(context: Context, libraryDir: String?, onStatus: (String) -> Unit): Container? {
+        synchronized(this) {
+            if (!ensureProton(context, onStatus)) return null
+            onStatus("Creating the Steam container…")
+            val container = ensureContainer(context) ?: return null
+            if (!alignProton(context, container, onStatus)) return null
+            applyDeviceProfile(context, container)
+            if (!libraryDir.isNullOrBlank()) mountLibrary(container, File(libraryDir))
+            removeSetupShortcut(container)
+            return container
+        }
+    }
+
+    // The client bootstrap lives in the games folder, not as a library shortcut.
+    fun placeSteamClient(libraryDir: String, onStatus: (String) -> Unit): Boolean {
+        val dest = File(libraryDir, ".steam/SteamSetup.exe")
+        if (dest.isFile && dest.length() > 100_000) return true
+        onStatus("Saving the Steam client…")
+        val saved = downloadSteamSetup(dest)
+        if (!saved) Log.e(TAG, "SteamSetup.exe download failed")
+        return saved
+    }
+
+    private fun removeSetupShortcut(container: Container) {
+        File(container.desktopDir, "Steam Setup.desktop").delete()
+        File(container.desktopDir, "Steam.desktop").delete()
+    }
+
+    private fun ensureProton(context: Context, onStatus: (String) -> Unit): Boolean {
+        if (ProtonPackageManager.isInstalled(context, PROTON_ID)) return true
+        val info = ProtonPackageManager.getPackage(PROTON_ID) ?: return false
+        val archive = File(context.cacheDir, info.fileName)
+        onStatus("Downloading Proton 11.0-1…")
+        var lastBucket = -1
+        val downloaded = ProtonPackageManager.downloadPackage(info, archive) { progress ->
+            val bucket = progress / 5 * 5
+            if (bucket != lastBucket) {
+                lastBucket = bucket
+                onStatus("Downloading Proton 11.0-1… $bucket%")
+            }
+        }
+        if (!downloaded) {
+            Log.e(TAG, "Proton 11.0-1 download failed")
+            return false
+        }
+        onStatus("Installing Proton 11.0-1…")
+        val installed = ProtonPackageManager.installPackage(context, PROTON_ID, archive)
+        archive.delete()
+        if (!installed) Log.e(TAG, "Proton 11.0-1 install failed")
+        return installed
+    }
+
+    // An existing Proton 9 prefix keeps Wine 9 DLLs. Replace it once Proton 11 is installed.
+    private fun alignProton(context: Context, container: Container, onStatus: (String) -> Unit): Boolean {
+        val wineDir = File(container.rootDir, ".wine")
+        if (container.wineVersion == PROTON_ID && wineDir.isDirectory) return true
+        onStatus("Updating the Steam container to Proton 11.0-1…")
+        val backup = File(context.cacheDir, "steam-desktop-backup")
+        FileUtils.delete(backup)
+        val desktop = container.desktopDir
+        if (desktop.isDirectory) desktop.copyRecursively(backup, overwrite = true)
+        container.wineVersion = PROTON_ID
+        container.saveData()
+        FileUtils.delete(wineDir)
+        val contents = ContentsManager(context)
+        contents.syncContents()
+        val extracted = ContainerManager(context).extractContainerPatternFile(
+            container, PROTON_ID, contents, container.rootDir, null
+        )
+        if (backup.isDirectory) {
+            container.desktopDir.mkdirs()
+            backup.copyRecursively(container.desktopDir, overwrite = true)
+            FileUtils.delete(backup)
+        }
+        if (!extracted) Log.e(TAG, "Proton 11.0-1 prefix extract failed")
+        return extracted
+    }
+
+    // The downloader creates each file at its final size before the chunks
+    // arrive. A write that fails leaves that file full of zeros, and the next
+    // run treats the size as proof that the file is done.
+    fun removeHollowFiles(library: File) {
+        if (!library.isDirectory) return
+        library.walkTopDown().onEnter { dir ->
+            dir.name != ".steam" && dir.name != ".DepotDownloader"
+        }.forEach { file ->
+            if (file.isFile && isHollow(file) && !file.delete()) {
+                Log.w(TAG, "Could not remove empty file ${file.path}")
+            }
+        }
+    }
+
+    private fun isHollow(file: File): Boolean {
+        val size = file.length()
+        if (size <= 0L) return false
+        return try {
+            RandomAccessFile(file, "r").use { input ->
+                !hasBytes(input, 0L, size) &&
+                    !hasBytes(input, size / 2, size) &&
+                    !hasBytes(input, maxOf(0L, size - 4096), size)
+            }
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    private fun hasBytes(input: RandomAccessFile, offset: Long, size: Long): Boolean {
+        val length = minOf(4096L, size - offset)
+        if (length <= 0L) return false
+        input.seek(offset)
+        val buffer = ByteArray(length.toInt())
+        val read = input.read(buffer)
+        for (index in 0 until read) {
+            if (buffer[index] != 0.toByte()) return true
+        }
+        return false
+    }
+
+    fun attachDownloadedGame(context: Context, game: SteamGame, libraryDir: String): String {
+        val root = File(libraryDir)
+        val exe = newestGameExe(root) ?: return "${game.name} downloaded to $libraryDir. No executable was found for a shortcut."
+        val container = prepareContainer(context, libraryDir) { }
+            ?: return "${game.name} downloaded, but the container could not be created."
+        writeShortcut(container, game, exe)
+        return "${game.name} is in the library. The shortcut starts the executable. The Steam client is not in the container yet, so a DRM game will not launch until the next step."
+    }
+
+    private fun ensureContainer(context: Context): Container? {
+        val manager = ContainerManager(context)
+        val existingId = SteamStore.containerId(context)
+        val existing = manager.containers.firstOrNull { it.id == existingId }
+            ?: manager.containers.firstOrNull { it.name == CONTAINER_NAME }
+        if (existing != null) {
+            SteamStore.saveContainerId(context, existing.id)
+            return existing
+        }
+        val data = JSONObject()
+        data.put("name", CONTAINER_NAME)
+        data.put("wineVersion", PROTON_ID)
+        data.put("startupSelection", Container.STARTUP_SELECTION_NORMAL.toInt())
+        val contents = ContentsManager(context)
+        contents.syncContents()
+        val created = createOnMain(manager, data, contents)
+        if (created != null) SteamStore.saveContainerId(context, created.id)
+        return created
+    }
+
+    // createContainerAsync binds its callback to the calling thread's looper.
+    private fun createOnMain(manager: ContainerManager, data: JSONObject, contents: ContentsManager): Container? {
+        val latch = CountDownLatch(1)
+        val created = arrayOfNulls<Container>(1)
+        Handler(Looper.getMainLooper()).post {
+            manager.createContainerAsync(data, contents) { container ->
+                created[0] = container
+                latch.countDown()
+            }
+        }
+        latch.await(15, TimeUnit.MINUTES)
+        return created[0]
+    }
+
+    private fun mountLibrary(container: Container, libraryDir: File) {
+        val path = libraryDir.absolutePath
+        val drives = container.drives
+        if (drives.contains(path)) return
+        val used = Regex("[A-Z]:").findAll(drives).map { it.value[0] }.toSet()
+        val letter = (('S'..'Z') + ('G'..'R')).firstOrNull { it !in used } ?: return
+        container.drives = drives + letter + ":" + path
+        container.saveData()
+    }
+
+    // A new container keeps version= blank. Launch then asks Vulkan for a patch number and dies
+    // on "Unknown". This device's working containers use the Adreno Turnip driver.
+    private fun applyDeviceProfile(context: Context, container: Container) {
+        val turnip = GPUInformation.isDriverSupported(DefaultVersion.WRAPPER_ADRENO, context)
+        val driver = if (turnip) DefaultVersion.WRAPPER_ADRENO else DefaultVersion.WRAPPER
+        if (container.graphicsDriverConfig.contains("version=;")) {
+            container.setGraphicsDriver(if (turnip) "freedreno" else Container.DEFAULT_GRAPHICS_DRIVER)
+            container.setGraphicsDriverConfig(
+                Container.DEFAULT_GRAPHICSDRIVERCONFIG.replace("version=", "version=$driver")
+            )
+        }
+        if (container.getDXWrapperConfig().isNullOrEmpty()) {
+            container.setDXWrapper(Container.DEFAULT_DXWRAPPER)
+            container.setDXWrapperConfig(Container.DEFAULT_DXWRAPPERCONFIG)
+        }
+        if (container.emulator.isNullOrEmpty()) container.setEmulator(Container.DEFAULT_EMULATOR)
+        if (container.getFEXCoreVersion().isNullOrEmpty()) container.setFEXCoreVersion(DefaultVersion.FEXCORE)
+        if (container.box64Version.isNullOrEmpty()) container.setBox64Version(DefaultVersion.WOWBOX64)
+        container.saveData()
+    }
+
+    private fun downloadSteamSetup(dest: File): Boolean {
+        dest.parentFile?.mkdirs()
+        val tmp = File(dest.parentFile, dest.name + ".part")
+        FileUtils.delete(tmp)
+        return try {
+            val connection = (URL(STEAM_SETUP_URL).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 20000
+                readTimeout = 60000
+                setRequestProperty("User-Agent", "Winlator")
+            }
+            connection.inputStream.use { input ->
+                FileOutputStream(tmp).use { output -> input.copyTo(output) }
+            }
+            connection.disconnect()
+            val header = ByteArray(2)
+            val exe = FileInputStream(tmp).use { it.read(header) == 2 && header[0] == 'M'.code.toByte() && header[1] == 'Z'.code.toByte() }
+            if (!exe || tmp.length() < 100_000) {
+                FileUtils.delete(tmp)
+                false
+            } else {
+                FileUtils.delete(dest)
+                tmp.renameTo(dest)
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "SteamSetup.exe download failed", error)
+            FileUtils.delete(tmp)
+            false
+        }
+    }
+
+    private fun writeShortcut(container: Container, game: SteamGame, exe: File) {
+        val safeName = game.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().ifEmpty { "Steam ${game.appId}" }
+        // The game starts with this folder as its working directory. steamclient
+        // reads steam_appid.txt from there, or it reports that Steam is not running.
+        writeAppId(exe.parentFile, game.appId)
+        writeExeShortcut(container, safeName, exe, "", "steamAppId=${game.appId}\n")
+    }
+
+    private fun writeAppId(dir: File?, appId: Int) {
+        if (dir == null || appId <= 0) return
+        try {
+            File(dir, "steam_appid.txt").writeText("$appId\n")
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not write steam_appid.txt", error)
+        }
+    }
+
+    private fun writeExeShortcut(container: Container, name: String, exe: File, args: String, extra: String = ""): File {
+        val desktop = container.desktopDir
+        desktop.mkdirs()
+        val file = File(desktop, "$name.desktop")
+        val root = container.rootDir.absolutePath
+        val marker = "/imagefs"
+        val guestHome = if (root.contains(marker)) {
+            root.substring(root.indexOf(marker) + marker.length)
+        } else {
+            "/home/${ImageFs.USER}-${container.id}"
+        }
+        val winePrefix = "$guestHome/.wine"
+        val content = buildString {
+            append("[Desktop Entry]\n")
+            append("Name=").append(name).append('\n')
+            append("Exec=env WINEPREFIX=\"").append(winePrefix).append("\" wine \"")
+            append(exe.absolutePath).append("\"")
+            if (args.isNotEmpty()) append(' ').append(args)
+            append('\n')
+            append("Type=Application\n")
+            append("container_id:").append(container.id).append('\n')
+            append("\n[Extra Data]\n")
+            append(extra)
+        }
+        FileUtils.writeString(file, content)
+        return file
+    }
+
+    private fun newestGameExe(libraryDir: File): File? {
+        val folders = libraryDir.listFiles()
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return null
+        for (folder in folders) {
+            val exe = gameExe(folder)
+            if (exe != null) return exe
+        }
+        return null
+    }
+
+    // Redistributables are often the largest exe in a Steam depot. Skip those folders.
+    private fun gameExe(folder: File): File? {
+        val found = ArrayList<File>()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 4) return
+            for (child in dir.listFiles() ?: return) {
+                if (child.isDirectory) {
+                    if (!skippedDirectory(child.name)) walk(child, depth + 1)
+                } else if (child.name.endsWith(".exe", ignoreCase = true) && !skippedExe(child.name)) {
+                    found.add(child)
+                }
+            }
+        }
+        walk(folder, 0)
+        return found.maxByOrNull { it.length() }
+    }
+
+    private fun skippedDirectory(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.startsWith(".") || lower.startsWith("_") ||
+            lower.contains("redist") || lower.contains("directx") || lower.contains("dotnet")
+    }
+
+    private fun skippedExe(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.contains("unins") || lower.contains("crash") || lower.contains("setup") ||
+            lower.contains("vcredist") || lower.contains("vc_redist") || lower.contains("dxsetup") ||
+            lower.contains("dotnet") || lower == "steam.exe" || lower == "steamsetup.exe"
+    }
+}

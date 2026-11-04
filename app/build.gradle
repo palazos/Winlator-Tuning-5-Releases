@@ -187,6 +187,8 @@ composeCompiler {
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    // JavaSteam 1.8 ships Kotlin 2.2 metadata. The app compiler is 2.0.21.
+    kotlinOptions.freeCompilerArgs += ["-Xskip-metadata-version-check"]
     if (name.toLowerCase().contains("release")) {
         kotlinOptions.freeCompilerArgs += ["-Xno-source-debug-extension"]
     }
@@ -227,3 +229,4 @@ dependencies {
 }
 
 apply from: 'vpn.gradle'
+apply from: 'steam.gradle'

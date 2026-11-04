@@ -414,6 +414,18 @@ public class PreloaderDialog {
         activity.runOnUiThread(() -> show(textResId));
     }
 
+    public void setLaunchStatus(final String text) {
+        if (text == null || text.isEmpty()) return;
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (!isShowing()) show(R.string.starting_up);
+            if (dialog == null) return;
+            TextView launchStatus = dialog.findViewById(R.id.LaunchStatus);
+            if (launchStatus != null) launchStatus.setText(text);
+        });
+    }
+
     public synchronized void close() {
         try {
             if (dialog != null) {
