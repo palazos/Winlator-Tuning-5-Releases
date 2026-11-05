@@ -48,6 +48,32 @@ object SteamClientLaunch {
         return "cmd /c C:\\steam-start.bat"
     }
 
+    // A shortcut made before the launch entry was stored may point at a server
+    // tool. Steam starts Star Conflict from the install folder, not from win64.
+    @JvmStatic
+    fun repairLaunch(fullPath: String): Array<String>? {
+        val cleaned = fullPath.replace("\"", "").trim()
+        if (cleaned.isEmpty()) return null
+        val exe = File(cleaned)
+        var dir = exe.parentFile
+        var root: File? = null
+        var guard = 0
+        while (dir != null && guard++ < 8) {
+            if (File(dir, "win64/game.exe").isFile) {
+                root = dir
+                break
+            }
+            dir = dir.parentFile
+        }
+        val gameRoot = root ?: return null
+        val client = File(gameRoot, "win64/game.exe")
+        val path = cleaned.replace('\\', '/')
+        val tool = path.contains("/cloud/") || path.contains("/mongodb/")
+        val isClient = client.absolutePath == exe.absolutePath
+        if (!tool && !isClient) return null
+        return arrayOf(gameRoot.absolutePath, "win64/game.exe", "-launchLocalServer")
+    }
+
     private fun owns(context: Context, container: Container): Boolean {
         val saved = SteamStore.containerId(context)
         return container.id == saved || (saved < 0 && container.name == "Steam")

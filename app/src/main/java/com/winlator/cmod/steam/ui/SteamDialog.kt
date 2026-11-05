@@ -260,7 +260,7 @@ private fun GamesStep(
 @Composable
 private fun InstallStep(phase: SteamPhase) {
     Column(Modifier.widthIn(max = 420.dp)) {
-        Text("Creating the container, saving Steam, and installing the selected games.")
+        Text("Configuring the container, Steam, and installing your games.")
         Spacer(Modifier.height(12.dp))
         if (phase == SteamPhase.DOWNLOADING) {
             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)

@@ -41,7 +41,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
-data class SteamGame(val appId: Int, val name: String)
+data class SteamGame(
+    val appId: Int,
+    val name: String,
+    val launchExe: String = "",
+    val launchArgs: String = "",
+)
 
 enum class SteamPhase {
     CONNECTING, CREDENTIALS, GUARD, LIBRARY, DOWNLOADING, FAILED
@@ -58,7 +63,7 @@ object SteamSession {
 
     @Volatile var phase: SteamPhase = SteamPhase.CONNECTING
         private set
-    @Volatile var status: String = "Connecting to Steam…"
+    @Volatile var status: String = "Connecting…"
         private set
     @Volatile var account: String? = null
         private set
@@ -140,7 +145,7 @@ object SteamSession {
                 }
             }
         }
-        setPhase(SteamPhase.CONNECTING, "Connecting to Steam…")
+        setPhase(SteamPhase.CONNECTING, "Connecting…")
         steam.connect()
     }
 
@@ -386,7 +391,7 @@ object SteamSession {
 
     private fun onDisconnected(callback: DisconnectedCallback) {
         if (!started.get() || callback.isUserInitiated) return
-        setPhase(SteamPhase.CONNECTING, "Connection lost. Retrying…")
+        setPhase(SteamPhase.CONNECTING, "Connecting…")
         worker.execute {
             try {
                 Thread.sleep(1500)
@@ -464,7 +469,8 @@ object SteamSession {
                         val type = common["type"].asString().orEmpty()
                         if (!type.equals("Game", ignoreCase = true)) continue
                         val name = common["name"].asString()?.takeIf { it.isNotBlank() } ?: continue
-                        gamesFound.add(SteamGame(id, name))
+                        val launch = windowsLaunch(product.keyValues["config"])
+                        gamesFound.add(SteamGame(id, name, launch.first, launch.second))
                     }
                 }
                 if (gamesFound.size >= 250) break
@@ -474,6 +480,28 @@ object SteamSession {
         } catch (error: Exception) {
             setPhase(SteamPhase.LIBRARY, error.message ?: "Could not read the library.")
         }
+    }
+
+    // Steam's launch entry is the executable and the working directory. The largest
+    // exe in the depot can be a server tool, and starting that reports a missing path.
+    private fun windowsLaunch(config: KeyValue): Pair<String, String> {
+        var fallbackExe = ""
+        var fallbackArgs = ""
+        for (entry in config["launch"].children) {
+            val executable = entry["executable"].asString()?.trim().orEmpty()
+            if (executable.isEmpty()) continue
+            val os = entry["config"]["oslist"].asString()?.lowercase().orEmpty()
+            if (os.isNotEmpty() && !os.contains("windows")) continue
+            if (!entry["config"]["betakey"].asString().isNullOrBlank()) continue
+            val args = entry["arguments"].asString()?.trim().orEmpty()
+            val type = entry["type"].asString()?.lowercase().orEmpty()
+            if (type.isEmpty() || type == "default" || type == "none") return executable to args
+            if (fallbackExe.isEmpty()) {
+                fallbackExe = executable
+                fallbackArgs = args
+            }
+        }
+        return fallbackExe to fallbackArgs
     }
 
     private fun collectAppIds(node: KeyValue, into: MutableSet<Int>) {

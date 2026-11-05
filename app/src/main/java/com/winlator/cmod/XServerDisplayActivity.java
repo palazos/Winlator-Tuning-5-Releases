@@ -3127,7 +3127,32 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     filename = filename.substring(0, spaceIndex);
                 }
 
-                args += "/dir " + StringUtils.escapeDOSPath(exeDir) + " \"" + filename + "\"" + execArgs;
+                boolean steamLaunch = false;
+                if (SteamFeature.ENABLED) {
+                    String steamDir = shortcut.getExtra("steamWorkDir", "");
+                    String steamExe = shortcut.getExtra("steamExe", "");
+                    if (steamDir.isEmpty() || steamExe.isEmpty()) {
+                        String[] repaired = SteamClientLaunch.repairLaunch(fullPath);
+                        if (repaired != null) {
+                            steamDir = repaired[0];
+                            steamExe = repaired[1];
+                            if (execArgs.trim().isEmpty() && !repaired[2].isEmpty()) execArgs = " " + repaired[2];
+                        }
+                    }
+                    if (!steamDir.isEmpty() && !steamExe.isEmpty()) {
+                        exeDir = steamDir;
+                        filename = steamExe;
+                        steamLaunch = true;
+                    }
+                    if (!shortcut.getExtra("steamAppId", "").isEmpty()) steamLaunch = true;
+                }
+
+                // steamhost parses this with Windows rules. A backslash before a
+                // space does not keep the directory together, so the path is missing.
+                String dirArg = steamLaunch && exeDir.indexOf(' ') >= 0
+                        ? "\"" + exeDir + "\""
+                        : StringUtils.escapeDOSPath(exeDir);
+                args += "/dir " + dirArg + " \"" + filename + "\"" + execArgs;
             }
         } else {
 

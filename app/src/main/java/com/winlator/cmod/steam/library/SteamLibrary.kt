@@ -154,10 +154,11 @@ object SteamLibrary {
 
     fun attachDownloadedGame(context: Context, game: SteamGame, libraryDir: String): String {
         val root = File(libraryDir)
-        val exe = newestGameExe(root) ?: return "${game.name} downloaded to $libraryDir. No executable was found for a shortcut."
+        val located = locateGame(root, game.launchExe)
+            ?: return "${game.name} downloaded to $libraryDir. No executable was found for a shortcut."
         val container = prepareContainer(context, libraryDir) { }
             ?: return "${game.name} downloaded, but the container could not be created."
-        writeShortcut(container, game, exe)
+        writeShortcut(container, game, located)
         return "${game.name} is in the library. The shortcut starts the executable. The Steam client is not in the container yet, so a DRM game will not launch until the next step."
     }
 
@@ -257,12 +258,21 @@ object SteamLibrary {
         }
     }
 
-    private fun writeShortcut(container: Container, game: SteamGame, exe: File) {
+    private fun writeShortcut(container: Container, game: SteamGame, located: LocatedGame) {
         val safeName = game.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().ifEmpty { "Steam ${game.appId}" }
-        // The game starts with this folder as its working directory. steamclient
-        // reads steam_appid.txt from there, or it reports that Steam is not running.
-        writeAppId(exe.parentFile, game.appId)
-        writeExeShortcut(container, safeName, exe, "", "steamAppId=${game.appId}\n")
+        // steamclient reads steam_appid.txt from the working directory. That directory
+        // is the install folder, which is not always the folder that holds the exe.
+        writeAppId(located.workDir, game.appId)
+        writeAppId(located.exe.parentFile, game.appId)
+        val extra = buildString {
+            append("steamAppId=").append(game.appId).append('\n')
+            if (game.launchArgs.isNotBlank()) {
+                append("execArgs=").append(game.launchArgs.replace('\n', ' ')).append('\n')
+            }
+            append("steamWorkDir=").append(located.workDir.absolutePath).append('\n')
+            if (located.relativeExe.isNotEmpty()) append("steamExe=").append(located.relativeExe).append('\n')
+        }
+        writeExeShortcut(container, safeName, located.exe, "", extra)
     }
 
     private fun writeAppId(dir: File?, appId: Int) {
@@ -302,14 +312,25 @@ object SteamLibrary {
         return file
     }
 
-    private fun newestGameExe(libraryDir: File): File? {
+    private data class LocatedGame(val exe: File, val workDir: File, val relativeExe: String)
+
+    // Prefer the executable Steam names. The biggest exe in a depot can be a
+    // database or a dedicated server, and launching it fails with a missing path.
+    private fun locateGame(libraryDir: File, launchExe: String): LocatedGame? {
         val folders = libraryDir.listFiles()
             ?.filter { it.isDirectory && !it.name.startsWith(".") }
             ?.sortedByDescending { it.lastModified() }
             ?: return null
+        if (launchExe.isNotEmpty()) {
+            val relative = launchExe.replace('\\', '/').trimStart('/')
+            for (folder in folders) {
+                val exe = File(folder, relative)
+                if (exe.isFile) return LocatedGame(exe, folder, relative)
+            }
+        }
         for (folder in folders) {
-            val exe = gameExe(folder)
-            if (exe != null) return exe
+            val exe = gameExe(folder) ?: continue
+            return LocatedGame(exe, exe.parentFile ?: folder, "")
         }
         return null
     }
@@ -334,13 +355,15 @@ object SteamLibrary {
     private fun skippedDirectory(name: String): Boolean {
         val lower = name.lowercase()
         return lower.startsWith(".") || lower.startsWith("_") ||
-            lower.contains("redist") || lower.contains("directx") || lower.contains("dotnet")
+            lower.contains("redist") || lower.contains("directx") || lower.contains("dotnet") ||
+            lower == "cloud" || lower == "mongodb"
     }
 
     private fun skippedExe(name: String): Boolean {
         val lower = name.lowercase()
         return lower.contains("unins") || lower.contains("crash") || lower.contains("setup") ||
             lower.contains("vcredist") || lower.contains("vc_redist") || lower.contains("dxsetup") ||
-            lower.contains("dotnet") || lower == "steam.exe" || lower == "steamsetup.exe"
+            lower.contains("dotnet") || lower == "steam.exe" || lower == "steamsetup.exe" ||
+            lower == "mongod.exe" || lower == "mongo.exe" || lower.startsWith("mongo")
     }
 }
