@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.ContainerManager
+import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.core.DefaultVersion
 import com.winlator.cmod.core.FileUtils
@@ -152,6 +153,46 @@ object SteamLibrary {
         return false
     }
 
+    fun installedAppIds(context: Context): Set<Int> {
+        val container = findContainer(context) ?: return emptySet()
+        val ids = HashSet<Int>()
+        for (file in container.desktopDir.listFiles().orEmpty()) {
+            if (!file.isFile || !file.name.endsWith(".desktop")) continue
+            val id = Shortcut(container, file).getExtra("steamAppId", "").toIntOrNull() ?: continue
+            if (id > 0) ids.add(id)
+        }
+        return ids
+    }
+
+    // Removes the library shortcut and the game folder under the chosen library.
+    // The hidden Steam client stays.
+    fun uninstallGame(context: Context, game: SteamGame, libraryDir: String): String {
+        val container = findContainer(context) ?: return "${game.name} is not installed."
+        val library = File(libraryDir)
+        val shortcuts = container.desktopDir.listFiles().orEmpty().filter { file ->
+            file.isFile && file.name.endsWith(".desktop") &&
+                Shortcut(container, file).getExtra("steamAppId", "") == game.appId.toString()
+        }
+        if (shortcuts.isEmpty()) return "${game.name} is not installed."
+        val dirs = LinkedHashSet<File>()
+        for (file in shortcuts) {
+            val dir = installDirectory(library, Shortcut(container, file))
+            if (dir != null) dirs.add(dir)
+        }
+        for (dir in dirs) {
+            if (dir.exists() && !FileUtils.delete(dir)) return "${game.name} could not be removed."
+        }
+        for (file in shortcuts) {
+            file.delete()
+            val base = file.path.removeSuffix(".desktop")
+            File("$base.lnk").delete()
+            File("$base.bat").delete()
+        }
+        File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf").delete()
+        File(library, ".steam/client/steamapps/workshop/appworkshop_${game.appId}.acf").delete()
+        return "${game.name} was uninstalled."
+    }
+
     fun attachDownloadedGame(context: Context, game: SteamGame, libraryDir: String): String {
         val root = File(libraryDir)
         val located = locateGame(root, game.launchExe)
@@ -162,11 +203,37 @@ object SteamLibrary {
         return "${game.name} is in the library. The shortcut starts the executable. The Steam client is not in the container yet, so a DRM game will not launch until the next step."
     }
 
-    private fun ensureContainer(context: Context): Container? {
+    private fun findContainer(context: Context): Container? {
         val manager = ContainerManager(context)
         val existingId = SteamStore.containerId(context)
-        val existing = manager.containers.firstOrNull { it.id == existingId }
+        return manager.containers.firstOrNull { it.id == existingId }
             ?: manager.containers.firstOrNull { it.name == CONTAINER_NAME }
+    }
+
+    // The folder must be a game directory inside the library, never the library itself.
+    private fun installDirectory(library: File, shortcut: Shortcut): File? {
+        val libraryPath = library.absolutePath.trimEnd('/')
+        val fromExtra = shortcut.getExtra("steamWorkDir", "").trim().replace("\"", "")
+        val fromExe = shortcut.path.orEmpty().replace("\"", "").trim()
+        var dir = when {
+            fromExtra.isNotEmpty() -> File(fromExtra)
+            fromExe.isNotEmpty() -> File(fromExe).parentFile
+            else -> null
+        } ?: return null
+        var guard = 0
+        while (guard++ < 8) {
+            val parent = dir.parentFile ?: return null
+            if (parent.absolutePath.trimEnd('/') == libraryPath) {
+                if (dir.name.startsWith(".")) return null
+                return dir
+            }
+            dir = parent
+        }
+        return null
+    }
+
+    private fun ensureContainer(context: Context): Container? {
+        val existing = findContainer(context)
         if (existing != null) {
             SteamStore.saveContainerId(context, existing.id)
             return existing
@@ -177,7 +244,7 @@ object SteamLibrary {
         data.put("startupSelection", Container.STARTUP_SELECTION_NORMAL.toInt())
         val contents = ContentsManager(context)
         contents.syncContents()
-        val created = createOnMain(manager, data, contents)
+        val created = createOnMain(ContainerManager(context), data, contents)
         if (created != null) SteamStore.saveContainerId(context, created.id)
         return created
     }

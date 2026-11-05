@@ -79,6 +79,8 @@ object SteamSession {
         private set
     @Volatile var selectedIds: Set<Int> = emptySet()
         private set
+    @Volatile var installedIds: Set<Int> = emptySet()
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -203,7 +205,7 @@ object SteamSession {
         SteamStore.saveLibraryDir(appContext, trimmed)
         libraryDir = trimmed
         wizard = SteamWizard.GAMES
-        changed()
+        refreshInstalled()
     }
 
     fun backToFolder() {
@@ -215,6 +217,13 @@ object SteamSession {
     fun chooseMoreGames() {
         if (busy.get()) return
         wizard = SteamWizard.GAMES
+        refreshInstalled()
+    }
+
+    fun refreshInstalled() {
+        if (!::appContext.isInitialized) return
+        installedIds = SteamLibrary.installedAppIds(appContext)
+        selectedIds = selectedIds - installedIds
         changed()
     }
 
@@ -233,6 +242,7 @@ object SteamSession {
         preferPassword = false
         wizard = SteamWizard.FOLDER
         selectedIds = emptySet()
+        installedIds = emptySet()
         user?.logOff()
         setPhase(SteamPhase.CONNECTING, "Signing out…")
         worker.execute {
@@ -248,7 +258,7 @@ object SteamSession {
     fun beginInstall() {
         val steam = client ?: return
         val dir = libraryDir
-        val chosen = games.filter { it.appId in selectedIds }
+        val chosen = games.filter { it.appId in selectedIds && it.appId !in installedIds }
         if (dir.isNullOrEmpty() || chosen.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
         wizard = SteamWizard.INSTALL
@@ -278,12 +288,40 @@ object SteamSession {
                     changed()
                     SteamEntry.refreshLibrary()
                 }
+                installedIds = SteamLibrary.installedAppIds(appContext)
                 setPhase(SteamPhase.LIBRARY, "Finished. The selected games are in the library.")
                 SteamEntry.refreshLibrary()
             } catch (error: Exception) {
                 Log.e(TAG, "install failed", error)
                 wizard = SteamWizard.GAMES
                 setPhase(SteamPhase.LIBRARY, error.message ?: "Install failed.")
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    fun beginUninstall(appIds: Set<Int> = selectedIds) {
+        val dir = libraryDir ?: return
+        val chosen = games.filter { it.appId in appIds && it.appId in installedIds }
+        if (chosen.isEmpty()) return
+        if (!busy.compareAndSet(false, true)) return
+        setPhase(SteamPhase.DOWNLOADING, "Uninstalling…")
+        worker.execute {
+            try {
+                val notes = ArrayList<String>()
+                for (game in chosen) {
+                    status = "Uninstalling ${game.name}…"
+                    changed()
+                    notes.add(SteamLibrary.uninstallGame(appContext, game, dir))
+                }
+                installedIds = SteamLibrary.installedAppIds(appContext)
+                selectedIds = selectedIds - chosen.map { it.appId }.toSet()
+                setPhase(SteamPhase.LIBRARY, notes.joinToString(" "))
+                SteamEntry.refreshLibrary()
+            } catch (error: Exception) {
+                Log.e(TAG, "uninstall failed", error)
+                setPhase(SteamPhase.LIBRARY, error.message ?: "Uninstall failed.")
             } finally {
                 busy.set(false)
             }

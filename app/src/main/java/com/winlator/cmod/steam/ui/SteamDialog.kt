@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +95,7 @@ private fun SteamScreen(onClose: () -> Unit) {
     val libraryDir = SteamSession.libraryDir
     val wizard = SteamSession.wizard
     val selectedIds = SteamSession.selectedIds
+    val installedIds = SteamSession.installedIds
     // revision is the signal that the session published a new snapshot
     revision.let { }
 
@@ -120,7 +122,9 @@ private fun SteamScreen(onClose: () -> Unit) {
                 }
                 SteamPhase.CREDENTIALS -> Credentials(qr)
                 SteamPhase.GUARD -> Guard()
-                SteamPhase.LIBRARY, SteamPhase.DOWNLOADING -> Wizard(libraryDir, games, account, phase, wizard, selectedIds)
+                SteamPhase.LIBRARY, SteamPhase.DOWNLOADING -> Wizard(
+                    libraryDir, games, account, phase, wizard, selectedIds, installedIds
+                )
                 SteamPhase.FAILED -> {
                     Text("Open Steam again to retry.")
                     OutlinedButton(onClick = { SteamSession.signOut() }) { Text("Retry") }
@@ -178,11 +182,12 @@ private fun Wizard(
     account: String?,
     phase: SteamPhase,
     wizard: SteamWizard,
-    selectedIds: Set<Int>
+    selectedIds: Set<Int>,
+    installedIds: Set<Int>
 ) {
     when (wizard) {
         SteamWizard.FOLDER -> FolderStep(libraryDir, account)
-        SteamWizard.GAMES -> GamesStep(games, selectedIds)
+        SteamWizard.GAMES -> GamesStep(games, selectedIds, installedIds, phase)
         SteamWizard.INSTALL -> InstallStep(phase)
     }
 }
@@ -223,11 +228,36 @@ private fun FolderStep(libraryDir: String?, account: String?) {
 @Composable
 private fun GamesStep(
     games: List<com.winlator.cmod.steam.session.SteamGame>,
-    selected: Set<Int>
+    selected: Set<Int>,
+    installed: Set<Int>,
+    phase: SteamPhase
 ) {
     var query by remember { mutableStateOf("") }
+    var pendingUninstall by remember { mutableStateOf<com.winlator.cmod.steam.session.SteamGame?>(null) }
+    DisposableEffect(Unit) {
+        SteamSession.refreshInstalled()
+        onDispose { }
+    }
+    val busy = phase == SteamPhase.DOWNLOADING
+    val selectedNew = selected.any { it !in installed }
+    pendingUninstall?.let { game ->
+        AlertDialog(
+            onDismissRequest = { pendingUninstall = null },
+            title = { Text("Uninstall") },
+            text = { Text("Uninstall ${game.name}? Its files and shortcut will be removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingUninstall = null
+                    SteamSession.beginUninstall(setOf(game.appId))
+                }) { Text("Uninstall") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUninstall = null }) { Text("Cancel") }
+            }
+        )
+    }
     Column(Modifier.fillMaxSize()) {
-        Text("Select the games to install.")
+        Text("Select Games to Install or Uninstall.")
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search") }, singleLine = true)
         Spacer(Modifier.height(8.dp))
@@ -238,20 +268,29 @@ private fun GamesStep(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val alreadyInstalled = game.appId in installed
                     Checkbox(
-                        checked = game.appId in selected,
-                        onCheckedChange = { SteamSession.toggleGame(game.appId) }
+                        checked = game.appId in selected && !alreadyInstalled,
+                        enabled = !busy && !alreadyInstalled,
+                        onCheckedChange = { if (!alreadyInstalled) SteamSession.toggleGame(game.appId) }
                     )
                     Text(game.name, Modifier.weight(1f))
+                    if (alreadyInstalled) {
+                        Text("Installed", style = MaterialTheme.typography.bodySmall)
+                        TextButton(
+                            onClick = { pendingUninstall = game },
+                            enabled = !busy
+                        ) { Text("Uninstall") }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { SteamSession.backToFolder() }) { Text("Back") }
+            OutlinedButton(onClick = { SteamSession.backToFolder() }, enabled = !busy) { Text("Back") }
             Button(
                 onClick = { SteamSession.beginInstall() },
-                enabled = selected.isNotEmpty()
+                enabled = !busy && selectedNew
             ) { Text("Next") }
         }
     }
