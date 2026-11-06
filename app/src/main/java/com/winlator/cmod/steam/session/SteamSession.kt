@@ -10,7 +10,10 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.winlator.cmod.steam.core.SteamCrypto
 import com.winlator.cmod.steam.core.SteamStore
+import com.winlator.cmod.steam.library.SteamGameUpdate
 import com.winlator.cmod.steam.library.SteamLibrary
+import com.winlator.cmod.steam.library.installDirName
+import com.winlator.cmod.steam.library.windowsDepots
 import com.winlator.cmod.steam.ui.SteamEntry
 import `in`.dragonbra.javasteam.depotdownloader.DepotDownloader
 import `in`.dragonbra.javasteam.depotdownloader.IDownloadListener
@@ -46,6 +49,10 @@ data class SteamGame(
     val name: String,
     val launchExe: String = "",
     val launchArgs: String = "",
+    // Uncompressed public-branch size for the depots this installer would fetch.
+    val installBytes: Long? = null,
+    // Folder name Steam publishes for this app, directly under the chosen library.
+    val installDir: String = "",
 )
 
 enum class SteamPhase {
@@ -80,6 +87,10 @@ object SteamSession {
     @Volatile var selectedIds: Set<Int> = emptySet()
         private set
     @Volatile var installedIds: Set<Int> = emptySet()
+        private set
+    // Bytes already in <library>/<installDir> for each app. The list uses this
+    // against the published depot size. The download still checks each file.
+    @Volatile var copiedBytes: Map<Int, Long> = emptyMap()
         private set
 
     private val main = Handler(Looper.getMainLooper())
@@ -206,6 +217,7 @@ object SteamSession {
         libraryDir = trimmed
         wizard = SteamWizard.GAMES
         refreshInstalled()
+        scanCopied(trimmed)
     }
 
     fun backToFolder() {
@@ -218,6 +230,7 @@ object SteamSession {
         if (busy.get()) return
         wizard = SteamWizard.GAMES
         refreshInstalled()
+        libraryDir?.let { scanCopied(it) }
     }
 
     fun refreshInstalled() {
@@ -243,6 +256,7 @@ object SteamSession {
         wizard = SteamWizard.FOLDER
         selectedIds = emptySet()
         installedIds = emptySet()
+        copiedBytes = emptyMap()
         user?.logOff()
         setPhase(SteamPhase.CONNECTING, "Signing out…")
         worker.execute {
@@ -283,9 +297,15 @@ object SteamSession {
                     return@execute
                 }
                 for (game in chosen) {
-                    downloadGame(steam, game, dir)
+                    if (SteamLibrary.copyCovers(dir, game, copiedBytes[game.appId] ?: 0L)) {
+                        status = "Using the copied files for ${game.name}…"
+                        changed()
+                    } else {
+                        downloadGame(steam, game, dir)
+                    }
                     status = SteamLibrary.attachDownloadedGame(appContext, game, dir)
                     changed()
+                    writeLaunchRecord(game, dir)
                     SteamEntry.refreshLibrary()
                 }
                 installedIds = SteamLibrary.installedAppIds(appContext)
@@ -508,12 +528,16 @@ object SteamSession {
                         if (!type.equals("Game", ignoreCase = true)) continue
                         val name = common["name"].asString()?.takeIf { it.isNotBlank() } ?: continue
                         val launch = windowsLaunch(product.keyValues["config"])
-                        gamesFound.add(SteamGame(id, name, launch.first, launch.second))
+                        val depots = product.keyValues["depots"]
+                        val installBytes = installBytes(depots)
+                        val installDir = installDirName(depots, product.keyValues["config"])
+                        gamesFound.add(SteamGame(id, name, launch.first, launch.second, installBytes, installDir))
                     }
                 }
                 if (gamesFound.size >= 250) break
             }
             games = gamesFound.distinctBy { it.appId }.sortedBy { it.name.lowercase() }
+            copiedBytes = libraryDir?.let { SteamLibrary.copiedBytes(it, games) } ?: emptyMap()
             setPhase(SteamPhase.LIBRARY, if (games.isEmpty()) "No Windows games were found." else "")
         } catch (error: Exception) {
             setPhase(SteamPhase.LIBRARY, error.message ?: "Could not read the library.")
@@ -540,6 +564,34 @@ object SteamSession {
             }
         }
         return fallbackExe to fallbackArgs
+    }
+
+    private fun scanCopied(dir: String) {
+        val snapshot = games
+        if (snapshot.isEmpty()) return
+        worker.execute {
+            copiedBytes = SteamLibrary.copiedBytes(dir, snapshot)
+            changed()
+        }
+    }
+
+    // The game reads this record as its installed build. Writing it here keeps a
+    // copied folder from being downloaded again the next time the game starts.
+    private fun writeLaunchRecord(game: SteamGame, library: String) {
+        val steamApps = apps ?: return
+        val record = File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf")
+        try {
+            SteamGameUpdate.writeLaunchRecord(steamApps, game.appId, record, SteamStore.steamId(appContext))
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not write the install record for ${game.appId}", error)
+        }
+    }
+
+    private fun installBytes(depots: KeyValue): Long? {
+        val pins = windowsDepots(depots)
+        if (pins.isEmpty()) return null
+        val total = pins.sumOf { it.size }
+        return total.takeIf { it > 0L }
     }
 
     private fun collectAppIds(node: KeyValue, into: MutableSet<Int>) {

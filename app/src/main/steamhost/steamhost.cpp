@@ -75,6 +75,9 @@ static void writeInstallRecord() {
     if (strcmp(gAppId, "221380") != 0 || !gClient[0]) return;
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s\\steamapps\\appmanifest_221380.acf", gClient);
+    // The launcher writes the current build before the game starts. Do not
+    // replace that record with this pinned Age of Empires snapshot.
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return;
     FILE* file = fopen(path, "wb");
     if (!file) {
         logLine("install record not written");

@@ -33,9 +33,9 @@ object SteamPackages {
     private const val MANIFEST = "steam_client_win32"
 
     @JvmStatic
-    fun ensureCurrent(context: Context, container: Container?, onStatus: Status) {
-        if (container == null) return
-        val client = SteamClientLaunch.clientDir(context, container) ?: return
+    fun ensureCurrent(context: Context, container: Container?, onStatus: Status): Boolean {
+        if (container == null) return true
+        val client = SteamClientLaunch.clientDir(context, container) ?: return true
         try {
             onStatus.report("Checking Steam…")
             val manifest = fetch(CDN + MANIFEST)
@@ -59,8 +59,7 @@ object SteamPackages {
                 val rewrite = patched || !isFileList(list)
                 if (rewrite) onStatus.report("Checking Steam files…")
                 settle(packageDir, manifest, client, rewriteList = rewrite)
-                onStatus.report("Steam is up to date")
-                return
+                return usable(client, onStatus)
             }
 
             val installedSha = packagesOf(installedText).map { it.sha2 }.toSet()
@@ -70,8 +69,7 @@ object SteamPackages {
                 val rewrite = patched || !isFileList(installedFile)
                 if (rewrite) onStatus.report("Checking Steam files…")
                 settle(packageDir, manifest, client, rewriteList = rewrite)
-                onStatus.report("Steam is up to date")
-                return
+                return usable(client, onStatus)
             }
 
             client.mkdirs()
@@ -113,11 +111,23 @@ object SteamPackages {
             raiseHelperStacks(client)
             onStatus.report("Checking Steam files…")
             settle(packageDir, manifest, client, rewriteList = true)
-            onStatus.report("Steam is up to date")
+            return usable(client, onStatus)
         } catch (error: Exception) {
             Log.w(TAG, "Steam package update failed", error)
-            onStatus.report("Steam update failed")
+            val detail = error.message?.lineSequence()?.firstOrNull()?.take(80)
+            onStatus.report(if (detail.isNullOrBlank()) "Steam update failed" else "Steam update failed: $detail")
+            return false
         }
+    }
+
+    // A finished update still has to leave the library steamhost loads.
+    private fun usable(client: File, onStatus: Status): Boolean {
+        if (File(client, "steamclient.dll").isFile) {
+            onStatus.report("Steam is up to date")
+            return true
+        }
+        onStatus.report("Steam update failed")
+        return false
     }
 
     private fun settle(packageDir: File, manifest: ByteArray, client: File, rewriteList: Boolean) {
@@ -361,22 +371,182 @@ object SteamPackages {
     }
 
     private fun materializeZip(pkg: File, work: File): File {
-        val head = ByteArray(4)
+        val zip = File(work, "pkg.zip")
+        if (isVz(pkg)) inflateVz(pkg, zip) else pkg.copyTo(zip, overwrite = true)
+        // Android reads the local header at offset zero. These packages start
+        // with a preamble that the directory offsets include, so the preamble
+        // has to be removed and those offsets reduced together. A directory
+        // entry also uses a backslash, which ZipFile stops on.
+        dropPreamble(zip)
+        rewriteBackslashNames(zip)
+        return zip
+    }
+
+    private data class CentralDirectory(val offset: Long, val size: Long, val eocd: Long)
+
+    private fun findCentralDirectory(raf: RandomAccessFile): CentralDirectory? {
+        val length = raf.length()
+        if (length < 22) return null
+        val scan = minOf(length, 22L + 65535L).toInt()
+        val tail = ByteArray(scan)
+        raf.seek(length - scan)
+        raf.readFully(tail)
+        for (i in scan - 22 downTo 0) {
+            if (tail[i] != 'P'.code.toByte() || tail[i + 1] != 'K'.code.toByte() ||
+                tail[i + 2] != 5.toByte() || tail[i + 3] != 6.toByte()
+            ) continue
+            val comment = u16(tail, i + 20)
+            if (i + 22 + comment != scan) continue
+            val size = u32(tail, i + 12)
+            val offset = u32(tail, i + 16)
+            val eocd = length - scan + i
+            if (offset == 0xffffffffL || size == 0xffffffffL) return null
+            if (offset > length || size > length || offset + size != eocd) continue
+            return CentralDirectory(offset, size, eocd)
+        }
+        return null
+    }
+
+    private fun dropPreamble(zip: File) {
+        RandomAccessFile(zip, "rw").use { raf ->
+            val length = raf.length()
+            if (length < 4) return
+            val magic = ByteArray(4)
+            raf.seek(0)
+            raf.readFully(magic)
+            if (magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()) return
+            val cd = findCentralDirectory(raf) ?: return
+            var pos = cd.offset
+            var preamble = Long.MAX_VALUE
+            val entries = ArrayList<Long>()
+            while (pos + 46 <= cd.offset + cd.size) {
+                raf.seek(pos)
+                val sig = ByteArray(4)
+                raf.readFully(sig)
+                if (sig[0] != 'P'.code.toByte() || sig[1] != 'K'.code.toByte() ||
+                    sig[2] != 1.toByte() || sig[3] != 2.toByte()
+                ) return
+                raf.seek(pos + 28)
+                val nameLen = readU16(raf).toInt()
+                val extraLen = readU16(raf).toInt()
+                val commentLen = readU16(raf).toInt()
+                raf.seek(pos + 42)
+                val local = readU32(raf)
+                if (local < preamble) preamble = local
+                entries.add(pos)
+                val step = 46L + nameLen + extraLen + commentLen
+                if (step <= 0) return
+                pos += step
+            }
+            if (preamble <= 0L || preamble >= length) return
+            raf.seek(preamble)
+            raf.readFully(magic)
+            if (magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte() ||
+                magic[2] != 3.toByte() || magic[3] != 4.toByte()
+            ) return
+            for (entry in entries) {
+                raf.seek(entry + 42)
+                val local = readU32(raf)
+                raf.seek(entry + 42)
+                writeU32(raf, local - preamble)
+            }
+            raf.seek(cd.eocd + 16)
+            writeU32(raf, cd.offset - preamble)
+            val buf = ByteArray(1024 * 1024)
+            var readAt = preamble
+            var writeAt = 0L
+            while (readAt < length) {
+                val n = minOf(buf.size.toLong(), length - readAt).toInt()
+                raf.seek(readAt)
+                raf.readFully(buf, 0, n)
+                raf.seek(writeAt)
+                raf.write(buf, 0, n)
+                readAt += n
+                writeAt += n
+            }
+            raf.setLength(length - preamble)
+        }
+    }
+
+    private fun isVz(pkg: File): Boolean {
+        val head = ByteArray(3)
         FileInputStream(pkg).use { input ->
-            val n = input.read(head)
-            if (n >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) return pkg
-            if (n >= 3 && head[0] == 'V'.code.toByte() && head[1] == 'Z'.code.toByte() && head[2] == 'a'.code.toByte()) {
-                val zip = File(work, "pkg.zip")
-                inflateVz(pkg, zip)
-                return zip
+            if (input.read(head) < 3) return false
+        }
+        return head[0] == 'V'.code.toByte() && head[1] == 'Z'.code.toByte() && head[2] == 'a'.code.toByte()
+    }
+
+    private fun rewriteBackslashNames(zip: File) {
+        RandomAccessFile(zip, "rw").use { raf ->
+            val length = raf.length()
+            val cd = findCentralDirectory(raf) ?: return
+            var pos = cd.offset
+            val end = cd.offset + cd.size
+            while (pos + 46 <= end) {
+                raf.seek(pos)
+                val sig = ByteArray(4)
+                raf.readFully(sig)
+                if (sig[0] != 'P'.code.toByte() || sig[1] != 'K'.code.toByte() ||
+                    sig[2] != 1.toByte() || sig[3] != 2.toByte()
+                ) return
+                raf.seek(pos + 28)
+                val nameLen = readU16(raf).toInt()
+                val extraLen = readU16(raf).toInt()
+                val commentLen = readU16(raf).toInt()
+                raf.seek(pos + 42)
+                val local = readU32(raf)
+                replaceBackslash(raf, pos + 46, nameLen)
+                if (local + 30 + nameLen <= length) {
+                    raf.seek(local)
+                    val localSig = ByteArray(4)
+                    raf.readFully(localSig)
+                    if (localSig[0] == 'P'.code.toByte() && localSig[1] == 'K'.code.toByte() &&
+                        localSig[2] == 3.toByte() && localSig[3] == 4.toByte()
+                    ) {
+                        raf.seek(local + 26)
+                        val localNameLen = readU16(raf).toInt()
+                        if (localNameLen == nameLen) replaceBackslash(raf, local + 30, nameLen)
+                    }
+                }
+                val step = 46L + nameLen + extraLen + commentLen
+                if (step <= 0) return
+                pos += step
             }
         }
-        val zip = File(work, "pkg.zip")
-        FileInputStream(pkg).use { input ->
-            skipFully(input, 20)
-            zip.outputStream().use { input.copyTo(it, 1024 * 1024) }
+    }
+
+    private fun replaceBackslash(raf: RandomAccessFile, offset: Long, len: Int) {
+        if (len <= 0) return
+        val name = ByteArray(len)
+        raf.seek(offset)
+        raf.readFully(name)
+        var changed = false
+        for (i in name.indices) {
+            if (name[i] == '\\'.code.toByte()) {
+                name[i] = '/'.code.toByte()
+                changed = true
+            }
         }
-        return zip
+        if (!changed) return
+        raf.seek(offset)
+        raf.write(name)
+    }
+
+    private fun u16(buf: ByteArray, offset: Int): Int {
+        return (buf[offset].toInt() and 0xff) or ((buf[offset + 1].toInt() and 0xff) shl 8)
+    }
+
+    private fun u32(buf: ByteArray, offset: Int): Long {
+        return (buf[offset].toInt() and 0xff).toLong() or
+            ((buf[offset + 1].toInt() and 0xff).toLong() shl 8) or
+            ((buf[offset + 2].toInt() and 0xff).toLong() shl 16) or
+            ((buf[offset + 3].toInt() and 0xff).toLong() shl 24)
+    }
+
+    private fun readU16(raf: RandomAccessFile): Int {
+        val buf = ByteArray(2)
+        raf.readFully(buf)
+        return u16(buf, 0)
     }
 
     private fun inflateVz(src: File, dest: File) {
@@ -419,19 +589,6 @@ object SteamPackages {
             val n = input.read(buf, got, buf.size - got)
             if (n < 0) throw EOFException("short package")
             got += n
-        }
-    }
-
-    private fun skipFully(input: InputStream, count: Long) {
-        var left = count
-        while (left > 0) {
-            val skipped = input.skip(left)
-            if (skipped > 0) {
-                left -= skipped
-                continue
-            }
-            if (input.read() < 0) throw EOFException("short package")
-            left--
         }
     }
 

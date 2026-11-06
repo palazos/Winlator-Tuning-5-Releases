@@ -5,10 +5,12 @@ import android.util.Log
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.container.Shortcut
+import com.winlator.cmod.contents.ContentProfile
 import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.core.DefaultVersion
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.GPUInformation
+import com.winlator.cmod.core.KeyValueSet
 import com.winlator.cmod.core.ProtonPackageManager
 import com.winlator.cmod.steam.core.SteamStore
 import com.winlator.cmod.steam.session.SteamGame
@@ -34,6 +36,9 @@ object SteamLibrary {
     private const val CONTAINER_NAME = "Steam"
     private const val PROTON_ID = "proton-11.0-1-arm64ec"
     private const val STEAM_SETUP_URL = "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe"
+    // Shipped in assets/dxwrapper. VKD3D 2.x does not work with DXVK 1.x.
+    private const val BUNDLED_VKD3D = "2.14.1"
+    private const val VKD3D_DXVK = "2.3.1"
 
     fun prepareContainer(context: Context, libraryDir: String?, onStatus: (String) -> Unit): Container? {
         synchronized(this) {
@@ -153,6 +158,52 @@ object SteamLibrary {
         return false
     }
 
+    // A hand-copied game lives in <library>/<installDir>, the same folder the
+    // downloader writes. The byte total is what the list compares with the
+    // published depot size. Each file is still checked when something is missing.
+    fun gameFolder(libraryDir: String, installDir: String): File? {
+        if (installDir.isBlank()) return null
+        return File(libraryDir, installDir)
+    }
+
+    fun copiedBytes(libraryDir: String, games: List<SteamGame>): Map<Int, Long> {
+        val measured = HashMap<Int, Long>()
+        for (game in games) {
+            val folder = gameFolder(libraryDir, game.installDir) ?: continue
+            if (!folder.isDirectory) continue
+            val bytes = directoryBytes(folder)
+            if (bytes > 0L) measured[game.appId] = bytes
+        }
+        return measured
+    }
+
+    // The downloader skips a file once its size matches. A folder that already
+    // holds the published size, and the executable Steam names, is that case.
+    fun copyCovers(libraryDir: String, game: SteamGame, copied: Long): Boolean {
+        val total = game.installBytes ?: return false
+        if (copied < total || game.launchExe.isBlank()) return false
+        val folder = gameFolder(libraryDir, game.installDir) ?: return false
+        val relative = game.launchExe.replace('\\', '/').trimStart('/')
+        return File(folder, relative).isFile
+    }
+
+    private fun directoryBytes(dir: File): Long {
+        var total = 0L
+        val pending = ArrayDeque<File>()
+        pending.add(dir)
+        while (pending.isNotEmpty()) {
+            val children = pending.removeFirst().listFiles() ?: continue
+            for (child in children) {
+                if (child.isDirectory) {
+                    if (child.name != ".DepotDownloader") pending.add(child)
+                } else if (child.isFile) {
+                    total += child.length()
+                }
+            }
+        }
+        return total
+    }
+
     fun installedAppIds(context: Context): Set<Int> {
         val container = findContainer(context) ?: return emptySet()
         val ids = HashSet<Int>()
@@ -199,7 +250,7 @@ object SteamLibrary {
             ?: return "${game.name} downloaded to $libraryDir. No executable was found for a shortcut."
         val container = prepareContainer(context, libraryDir) { }
             ?: return "${game.name} downloaded, but the container could not be created."
-        writeShortcut(container, game, located)
+        writeShortcut(context, container, game, located)
         return "${game.name} is in the library. The shortcut starts the executable. The Steam client is not in the container yet, so a DRM game will not launch until the next step."
     }
 
@@ -325,12 +376,14 @@ object SteamLibrary {
         }
     }
 
-    private fun writeShortcut(container: Container, game: SteamGame, located: LocatedGame) {
+    private fun writeShortcut(context: Context, container: Container, game: SteamGame, located: LocatedGame) {
         val safeName = game.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().ifEmpty { "Steam ${game.appId}" }
         // steamclient reads steam_appid.txt from the working directory. That directory
         // is the install folder, which is not always the folder that holds the exe.
         writeAppId(located.workDir, game.appId)
         writeAppId(located.exe.parentFile, game.appId)
+        val directX12 = DirectXProbe.requiresDirectX12(located.workDir, located.exe)
+        if (directX12) Log.i(TAG, "${game.name} needs DirectX 12; the shortcut enables VKD3D")
         val extra = buildString {
             append("steamAppId=").append(game.appId).append('\n')
             if (game.launchArgs.isNotBlank()) {
@@ -338,8 +391,51 @@ object SteamLibrary {
             }
             append("steamWorkDir=").append(located.workDir.absolutePath).append('\n')
             if (located.relativeExe.isNotEmpty()) append("steamExe=").append(located.relativeExe).append('\n')
+            if (directX12) append(directX12Wrapper(context, container))
         }
         writeExeShortcut(container, safeName, located.exe, "", extra)
+    }
+
+    // The container default leaves vkd3dVersion=None, which restores Wine's d3d12.dll.
+    private fun directX12Wrapper(context: Context, container: Container): String {
+        val current = container.getDXWrapperConfig().orEmpty().ifBlank { Container.DEFAULT_DXWRAPPERCONFIG }
+        val config = KeyValueSet(current)
+        val vkd3d = config.get("vkd3dVersion")
+        if (vkd3d.isBlank() || vkd3d.equals("None", ignoreCase = true)) {
+            config.put("vkd3dVersion", preferredVkd3d(context))
+        }
+        if (versionParts(config.get("version"))[0] < 2) config.put("version", VKD3D_DXVK)
+        return "dxwrapper=" + Container.DEFAULT_DXWRAPPER + "\ndxwrapperConfig=" + config + "\n"
+    }
+
+    private fun preferredVkd3d(context: Context): String {
+        return try {
+            val contents = ContentsManager(context)
+            contents.syncContents()
+            val installed = contents.getInstalledProfiles(ContentProfile.ContentType.CONTENT_TYPE_VKD3D)
+                .map { it.verName.orEmpty() }
+                .filter { it.isNotBlank() && !it.equals("None", ignoreCase = true) }
+                .maxWithOrNull { left, right -> compareVersion(left, right) }
+            if (installed != null && compareVersion(installed, BUNDLED_VKD3D) > 0) installed else BUNDLED_VKD3D
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read installed VKD3D versions", error)
+            BUNDLED_VKD3D
+        }
+    }
+
+    private fun compareVersion(left: String, right: String): Int {
+        val a = versionParts(left)
+        val b = versionParts(right)
+        for (index in 0..2) {
+            val difference = a[index] - b[index]
+            if (difference != 0) return difference
+        }
+        return 0
+    }
+
+    private fun versionParts(value: String): IntArray {
+        val parts = Regex("\\d+").findAll(value).map { it.value.toIntOrNull() ?: 0 }.toList()
+        return intArrayOf(parts.getOrElse(0) { 0 }, parts.getOrElse(1) { 0 }, parts.getOrElse(2) { 0 })
     }
 
     private fun writeAppId(dir: File?, appId: Int) {

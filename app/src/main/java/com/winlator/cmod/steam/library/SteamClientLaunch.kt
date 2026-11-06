@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.contents.ContentsManager
+import com.winlator.cmod.core.EnvVars
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.steam.core.SteamFeature
@@ -22,16 +23,26 @@ object SteamClientLaunch {
         return File(library, ".steam/client")
     }
 
+    // steam_api returns "restart Steam" unless the game process itself was started
+    // with this id. The launcher otherwise forces SteamGameId=0 for every guest.
+    @JvmStatic
+    fun applyGuestIdentity(envVars: EnvVars, appId: String) {
+        val id = appId.filter { it.isDigit() }
+        if (id.isEmpty()) return
+        envVars.put("SteamAppId", id)
+        envVars.put("SteamGameId", id)
+    }
+
     @JvmStatic
     fun prepare(context: Context, container: Container, startCommand: String, appId: String): String {
         if (!SteamFeature.ENABLED) return startCommand
         val library = SteamStore.libraryDir(context) ?: return startCommand
         if (!owns(context, container)) return startCommand
         val letter = driveLetter(container, library) ?: return startCommand
-        val root = File(library, ".steam")
-        val setup = File(root, "SteamSetup.exe")
-        val client = File(root, "client/steam.exe")
-        if (!client.isFile && !setup.isFile) return startCommand
+        // The installer stub ships a Steam.exe and no steamclient.dll. Starting
+        // the host then only produces the sign-in dialog.
+        val dll = File(library, ".steam/client/steamclient.dll")
+        if (!dll.isFile) return startCommand
         // 64-bit games load steamclient64.dll and join this host. Proton would
         // send tier0_s64 and vstdlib_s64 to ntdll, which does not export them.
         allowNativeSteamClient64(context, container)
@@ -48,10 +59,7 @@ object SteamClientLaunch {
             File(drive, "steam-host.txt"),
             launchFile(context, letter, id, startCommand, files, gameDir),
         )
-        if (client.isFile) return "C:\\steamhost.exe C:\\steam-host.txt"
-        val bat = File(drive, "steam-start.bat")
-        FileUtils.writeString(bat, setupScript(letter))
-        return "cmd /c C:\\steam-start.bat"
+        return "C:\\steamhost.exe C:\\steam-host.txt"
     }
 
     // A shortcut made before the launch entry was stored may point at a server
@@ -253,10 +261,4 @@ object SteamClientLaunch {
         }
     }
 
-    private fun setupScript(letter: String): String {
-        val root = "$letter:\\.steam"
-        return "@echo off\r\n" +
-            "$root\\SteamSetup.exe /S /D=$root\\client\r\n" +
-            "C:\\steamhost.exe C:\\steam-host.txt\r\n"
-    }
 }

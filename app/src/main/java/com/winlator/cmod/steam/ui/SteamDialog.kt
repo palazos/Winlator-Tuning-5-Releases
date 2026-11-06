@@ -2,12 +2,16 @@ package com.winlator.cmod.steam.ui
 
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.os.StatFs
+import android.text.format.Formatter
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,15 +45,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import java.io.File
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
+import com.bumptech.glide.Glide
 import com.winlator.cmod.R
 import com.winlator.cmod.steam.session.SteamPhase
 import com.winlator.cmod.steam.session.SteamSession
@@ -96,6 +105,7 @@ private fun SteamScreen(onClose: () -> Unit) {
     val wizard = SteamSession.wizard
     val selectedIds = SteamSession.selectedIds
     val installedIds = SteamSession.installedIds
+    val copiedBytes = SteamSession.copiedBytes
     // revision is the signal that the session published a new snapshot
     revision.let { }
 
@@ -123,7 +133,7 @@ private fun SteamScreen(onClose: () -> Unit) {
                 SteamPhase.CREDENTIALS -> Credentials(qr)
                 SteamPhase.GUARD -> Guard()
                 SteamPhase.LIBRARY, SteamPhase.DOWNLOADING -> Wizard(
-                    libraryDir, games, account, phase, wizard, selectedIds, installedIds
+                    libraryDir, games, account, phase, wizard, selectedIds, installedIds, copiedBytes
                 )
                 SteamPhase.FAILED -> {
                     Text("Open Steam again to retry.")
@@ -183,11 +193,12 @@ private fun Wizard(
     phase: SteamPhase,
     wizard: SteamWizard,
     selectedIds: Set<Int>,
-    installedIds: Set<Int>
+    installedIds: Set<Int>,
+    copiedBytes: Map<Int, Long>
 ) {
     when (wizard) {
         SteamWizard.FOLDER -> FolderStep(libraryDir, account)
-        SteamWizard.GAMES -> GamesStep(games, selectedIds, installedIds, phase)
+        SteamWizard.GAMES -> GamesStep(libraryDir, games, selectedIds, installedIds, copiedBytes, phase)
         SteamWizard.INSTALL -> InstallStep(phase)
     }
 }
@@ -212,6 +223,11 @@ private fun FolderStep(libraryDir: String?, account: String?) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { SteamSession.useFolder(typedPath) })
         )
+        val free = freeBytes(typedPath)
+        if (free != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("${formatBytes(context, free)} free", style = MaterialTheme.typography.bodyMedium)
+        }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
@@ -227,11 +243,14 @@ private fun FolderStep(libraryDir: String?, account: String?) {
 
 @Composable
 private fun GamesStep(
+    libraryDir: String?,
     games: List<com.winlator.cmod.steam.session.SteamGame>,
     selected: Set<Int>,
     installed: Set<Int>,
+    copiedBytes: Map<Int, Long>,
     phase: SteamPhase
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var pendingUninstall by remember { mutableStateOf<com.winlator.cmod.steam.session.SteamGame?>(null) }
     DisposableEffect(Unit) {
@@ -239,7 +258,12 @@ private fun GamesStep(
         onDispose { }
     }
     val busy = phase == SteamPhase.DOWNLOADING
-    val selectedNew = selected.any { it !in installed }
+    val picking = games.filter { it.appId in selected && it.appId !in installed }
+    val selectedBytes = picking.sumOf { bytesToFetch(it, copiedBytes) ?: 0L }
+    val unknownSizes = picking.count { it.installBytes == null }
+    val free = freeBytes(libraryDir)
+    val overCapacity = free != null && selectedBytes > free
+    val selectedNew = picking.isNotEmpty() && !overCapacity
     pendingUninstall?.let { game ->
         AlertDialog(
             onDismissRequest = { pendingUninstall = null },
@@ -258,6 +282,12 @@ private fun GamesStep(
     }
     Column(Modifier.fillMaxSize()) {
         Text("Select Games to Install or Uninstall.")
+        Spacer(Modifier.height(4.dp))
+        Text(
+            storageSummary(context, free, selectedBytes, picking.isNotEmpty(), unknownSizes),
+            color = if (overCapacity) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium
+        )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search") }, singleLine = true)
         Spacer(Modifier.height(8.dp))
@@ -274,7 +304,34 @@ private fun GamesStep(
                         enabled = !busy && !alreadyInstalled,
                         onCheckedChange = { if (!alreadyInstalled) SteamSession.toggleGame(game.appId) }
                     )
-                    Text(game.name, Modifier.weight(1f))
+                    GameCapsule(game.appId, Modifier.padding(end = 8.dp))
+                    Text(
+                        game.name,
+                        Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val copied = copiedBytes[game.appId] ?: 0L
+                    val remain = game.installBytes?.let { (it - copied).coerceAtLeast(0L) }
+                    if (copied > 0L && !alreadyInstalled) {
+                        Text(
+                            if (remain == 0L) "Copied" else "Partial",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                    val shownSize = when {
+                        remain == null -> null
+                        copied > 0L && remain == 0L -> null
+                        else -> remain
+                    }
+                    shownSize?.let { bytes ->
+                        Text(
+                            formatBytes(context, bytes),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
                     if (alreadyInstalled) {
                         Text("Installed", style = MaterialTheme.typography.bodySmall)
                         TextButton(
@@ -307,5 +364,73 @@ private fun InstallStep(phase: SteamPhase) {
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = { SteamSession.chooseMoreGames() }) { Text("Choose more games") }
         }
+    }
+}
+
+// The store capsule is 231x87. A missing image stays a blank tile so the names line up.
+@Composable
+private fun GameCapsule(appId: Int, modifier: Modifier = Modifier) {
+    val url = "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/capsule_231x87.jpg"
+    AndroidView(
+        modifier = modifier.size(width = 92.dp, height = 35.dp).clip(RoundedCornerShape(3.dp)),
+        factory = { context ->
+            ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        },
+        update = { image ->
+            val blank = ColorDrawable(AndroidColor.rgb(42, 42, 42))
+            Glide.with(image)
+                .load(url)
+                .centerCrop()
+                .placeholder(blank)
+                .error(ColorDrawable(AndroidColor.rgb(42, 42, 42)))
+                .into(image)
+        },
+        onRelease = { image -> Glide.with(image).clear(image) }
+    )
+}
+
+private fun storageSummary(
+    context: android.content.Context,
+    free: Long?,
+    selectedBytes: Long,
+    hasSelection: Boolean,
+    unknownSizes: Int,
+): String {
+    val freeText = if (free != null) "${formatBytes(context, free)} free" else "Free space unavailable"
+    if (!hasSelection) return freeText
+    val selectedText = when {
+        selectedBytes > 0L -> formatBytes(context, selectedBytes) + " to download" +
+            if (unknownSizes > 0) ", $unknownSizes without a size" else ""
+        unknownSizes > 0 -> if (unknownSizes == 1) "Size unknown" else "$unknownSizes without a size"
+        else -> "Nothing left to download"
+    }
+    return "$selectedText · $freeText"
+}
+
+private fun bytesToFetch(game: com.winlator.cmod.steam.session.SteamGame, copiedBytes: Map<Int, Long>): Long? {
+    val total = game.installBytes ?: return null
+    val copied = copiedBytes[game.appId] ?: 0L
+    return (total - copied).coerceAtLeast(0L)
+}
+
+private fun formatBytes(context: android.content.Context, bytes: Long): String =
+    Formatter.formatShortFileSize(context, bytes)
+
+// A folder the user just typed may not exist yet. The free space is the volume
+// of the nearest directory that does.
+private fun freeBytes(path: String?): Long? {
+    val trimmed = path?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    var file = File(trimmed)
+    var guard = 0
+    while (!file.exists() && guard++ < 8) {
+        file = file.parentFile ?: return null
+    }
+    if (!file.exists()) return null
+    return try {
+        StatFs(file.absolutePath).availableBytes
+    } catch (error: Exception) {
+        val space = file.usableSpace
+        if (space > 0L) space else null
     }
 }
