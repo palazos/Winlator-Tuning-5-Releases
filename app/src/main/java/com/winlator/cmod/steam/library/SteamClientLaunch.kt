@@ -3,9 +3,12 @@ package com.winlator.cmod.steam.library
 import android.content.Context
 import android.util.Log
 import com.winlator.cmod.container.Container
+import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.core.FileUtils
+import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.steam.core.SteamFeature
 import com.winlator.cmod.steam.core.SteamStore
+import com.winlator.cmod.xenvironment.ImageFs
 import java.io.File
 
 // The game needs a signed-in Steam process, not the official client window.
@@ -29,6 +32,9 @@ object SteamClientLaunch {
         val setup = File(root, "SteamSetup.exe")
         val client = File(root, "client/steam.exe")
         if (!client.isFile && !setup.isFile) return startCommand
+        // 64-bit games load steamclient64.dll and join this host. Proton would
+        // send tier0_s64 and vstdlib_s64 to ntdll, which does not export them.
+        allowNativeSteamClient64(context, container)
         val drive = File(container.rootDir, ".wine/drive_c")
         drive.mkdirs()
         if (!copyHost(context, drive)) return startCommand
@@ -87,6 +93,76 @@ object SteamClientLaunch {
             if (path == want) return letter
         }
         return null
+    }
+
+    // Same length, so the comparison in ntdll misses and Wine loads the real DLLs.
+    private fun allowNativeSteamClient64(context: Context, container: Container) {
+        val version = container.wineVersion
+        if (version.isNullOrEmpty()) return
+        val roots = linkedSetOf(File(ImageFs.find(context).rootDir, "opt/$version"))
+        try {
+            val path = WineInfo.fromIdentifier(context, ContentsManager(context), version).path
+            if (!path.isNullOrEmpty()) roots.add(File(path))
+        } catch (error: Exception) {
+            Log.w("WinlatorSteam", "Could not resolve the Wine directory", error)
+        }
+        for (root in roots) {
+            neutralizeSteamRedirect(File(root, "lib/wine/aarch64-windows/ntdll.dll"))
+        }
+    }
+
+    private fun neutralizeSteamRedirect(ntdll: File) {
+        if (!ntdll.isFile) return
+        try {
+            val bytes = ntdll.readBytes()
+            var changed = false
+            var data = bytes
+            val pairs = arrayOf(
+                "tier0_s64.dll" to "tier0_s64.d00",
+                "vstdlib_s64.dll" to "vstdlib_s64.d00",
+            )
+            for ((from, to) in pairs) {
+                val old = from.toByteArray(Charsets.US_ASCII)
+                val replacement = to.toByteArray(Charsets.US_ASCII)
+                val next = replaceBytes(data, old, replacement)
+                if (next != null) {
+                    data = next
+                    changed = true
+                }
+            }
+            if (changed) ntdll.writeBytes(data)
+        } catch (error: Exception) {
+            Log.w("WinlatorSteam", "Could not keep the 64-bit Steam libraries native", error)
+        }
+    }
+
+    private fun replaceBytes(data: ByteArray, old: ByteArray, replacement: ByteArray): ByteArray? {
+        if (old.size != replacement.size || old.isEmpty()) return null
+        var index = indexOf(data, old, 0)
+        if (index < 0) return null
+        val out = data.copyOf()
+        while (index >= 0) {
+            replacement.copyInto(out, index)
+            index = indexOf(out, old, index + old.size)
+        }
+        return out
+    }
+
+    private fun indexOf(data: ByteArray, needle: ByteArray, start: Int): Int {
+        val last = data.size - needle.size
+        var i = start
+        while (i <= last) {
+            var matches = true
+            for (j in needle.indices) {
+                if (data[i + j] != needle[j]) {
+                    matches = false
+                    break
+                }
+            }
+            if (matches) return i
+            i++
+        }
+        return -1
     }
 
     private fun copyHost(context: Context, drive: File): Boolean {
