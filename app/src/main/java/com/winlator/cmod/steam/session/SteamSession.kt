@@ -49,6 +49,13 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.concurrent.thread
 
+data class SteamDlc(
+    val appId: Int,
+    val name: String,
+    val installBytes: Long,
+    val depotIds: List<Int>,
+)
+
 data class SteamGame(
     val appId: Int,
     val name: String,
@@ -60,7 +67,32 @@ data class SteamGame(
     val installDir: String = "",
     // Client icon hash from product info. Empty when the app has no icon.
     val iconHash: String = "",
-)
+    val dlcs: List<SteamDlc> = emptyList(),
+    val baseDepotIds: List<Int> = emptyList(),
+    // Uncompressed size of every depot this installer knows, including DLC.
+    val depotBytes: Map<Int, Long> = emptyMap(),
+) {
+    fun chosenBytes(disabled: Set<Int>): Long? {
+        val full = installBytes ?: return null
+        if (dlcs.isEmpty() || disabled.isEmpty()) return full
+        val dropped = dlcs.filter { it.appId in disabled }.sumOf { it.installBytes }
+        return (full - dropped).coerceAtLeast(0L)
+    }
+
+    // Empty means nothing to fetch. An empty list handed to the downloader
+    // would make it take every depot the account can use, DLC included.
+    fun chosenDepotIds(disabled: Set<Int>): List<Int> {
+        val ids = ArrayList(baseDepotIds)
+        for (dlc in dlcs) if (dlc.appId !in disabled) ids.addAll(dlc.depotIds)
+        return ids
+    }
+
+    fun chosenDepotBytes(disabled: Set<Int>): Map<Int, Long> {
+        val sizes = LinkedHashMap<Int, Long>()
+        for (id in chosenDepotIds(disabled)) sizes[id] = depotBytes[id] ?: 0L
+        return sizes
+    }
+}
 
 enum class SteamPhase {
     CONNECTING, CREDENTIALS, GUARD, LIBRARY, DOWNLOADING, FAILED
@@ -72,10 +104,13 @@ enum class SteamWizard {
 
 // fraction is null until the install size is known. bytesPerSecond and
 // remainingMillis stay negative until one second of chunks has been measured.
+// doneBytes and totalBytes are the selected install size, not every owned DLC.
 data class InstallProgress(
     val fraction: Float?,
     val bytesPerSecond: Long,
     val remainingMillis: Long,
+    val doneBytes: Long = 0L,
+    val totalBytes: Long = 0L,
 )
 
 // One Steam session for the process. The callback thread only pumps events.
@@ -107,6 +142,9 @@ object SteamSession {
     // against the published depot size. The download still checks each file.
     @Volatile var copiedBytes: Map<Int, Long> = emptyMap()
         private set
+    // DLC app ids the user turned off, per game. Absent means every owned DLC stays on.
+    @Volatile var disabledDlc: Map<Int, Set<Int>> = emptyMap()
+        private set
     @Volatile var installProgress: InstallProgress? = null
         private set
     @Volatile var installingAppId: Int? = null
@@ -131,6 +169,7 @@ object SteamSession {
     private var apps: SteamApps? = null
     private var manager: CallbackManager? = null
     private var licenses: List<License> = emptyList()
+    private var ownedAppIds: Set<Int> = emptySet()
     private var libraryRequested = false
     private var usedStoredToken = false
     private var preferPassword = false
@@ -146,6 +185,7 @@ object SteamSession {
         SteamCrypto.install()
         appContext = context.applicationContext
         libraryDir = SteamStore.libraryDir(appContext)
+        disabledDlc = SteamStore.disabledDlc(appContext)
         authenticator.ask = { hint ->
             val future = CompletableFuture<String>()
             guardCode = future
@@ -161,7 +201,7 @@ object SteamSession {
             changed()
             return
         }
-        val steam = SteamClient()
+        val steam = SteamLibrary.connectClient()
         val callbacks = CallbackManager(steam)
         client = steam
         manager = callbacks
@@ -267,6 +307,14 @@ object SteamSession {
         changed()
     }
 
+    fun toggleDlc(appId: Int, dlcAppId: Int) {
+        val current = disabledDlc[appId].orEmpty()
+        val next = if (dlcAppId in current) current - dlcAppId else current + dlcAppId
+        disabledDlc = if (next.isEmpty()) disabledDlc - appId else disabledDlc + (appId to next)
+        if (::appContext.isInitialized) SteamStore.saveDisabledDlc(appContext, disabledDlc)
+        changed()
+    }
+
     fun signOut() {
         SteamStore.clearSession(appContext)
         account = null
@@ -297,6 +345,7 @@ object SteamSession {
         val chosen = games.filter { it.appId in selectedIds && it.appId !in installedIds }
         if (dir.isNullOrEmpty() || chosen.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
+        val dlcOff = disabledDlc
         cancelRequested.set(false)
         val generation = downloadGeneration.incrementAndGet()
         wizard = SteamWizard.INSTALL
@@ -335,7 +384,11 @@ object SteamSession {
                 SteamLibrary.removeHollowFiles(File(dir))
                 copiedBytes = SteamLibrary.copiedBytes(dir, games)
                 changed()
-                val meter = InstallMeter(chosen.sumOf { it.installBytes ?: 0L }) { progress ->
+                val meter = InstallMeter(chosen.sumOf { game ->
+                    val off = dlcOff[game.appId].orEmpty()
+                    val selected = game.chosenDepotBytes(off).values.sum()
+                    if (selected > 0L) selected else game.chosenBytes(off) ?: 0L
+                }) { progress ->
                     installProgress = progress
                     changed()
                 }
@@ -348,23 +401,29 @@ object SteamSession {
                         setPhase(SteamPhase.LIBRARY, "Installation cancelled.")
                         return@execute
                     }
+                    val off = dlcOff[game.appId].orEmpty()
+                    val expected = game.chosenBytes(off)
                     val copied = (copiedBytes[game.appId] ?: 0L).let { have ->
-                        val size = game.installBytes
-                        if (size == null) have else have.coerceAtMost(size)
+                        if (expected == null) have else have.coerceAtMost(expected)
                     }
-                    if (SteamLibrary.copyCovers(dir, game, copied)) {
+                    val depots = game.chosenDepotBytes(off)
+                    if (depots.isEmpty()) {
+                        meter.complete(expected ?: 0L)
+                    } else if (SteamLibrary.copyCovers(dir, game, copied, expected)) {
                         status = "Using the copied files for ${game.name}…"
-                        meter.complete(game.installBytes ?: copied)
+                        meter.complete(expected ?: copied)
                     } else {
-                        meter.begin(copied)
-                        downloadGame(steam, game, dir, meter, generation)
+                        // The folder also holds DLC the user turned off, so it is
+                        // not a measure of this selection.
+                        meter.begin(depots)
+                        downloadGame(steam, game, dir, meter, generation, depots.keys.toList())
                         if (cancelRequested.get()) {
                             dropCancelledDownloads(dir, chosen, finished)
                             wizard = SteamWizard.GAMES
                             setPhase(SteamPhase.LIBRARY, "Installation cancelled.")
                             return@execute
                         }
-                        meter.complete(game.installBytes ?: copied + meter.written())
+                        meter.complete(expected ?: copied + meter.written())
                     }
                     status = SteamLibrary.attachDownloadedGame(appContext, game, dir)
                     finished.add(game.appId)
@@ -392,7 +451,7 @@ object SteamSession {
                 if (rememberInstalled) {
                     val measured = HashMap(copiedBytes)
                     for (game in chosen) {
-                        val size = game.installBytes ?: continue
+                        val size = game.chosenBytes(dlcOff[game.appId].orEmpty()) ?: continue
                         measured[game.appId] = size
                     }
                     copiedBytes = measured
@@ -402,7 +461,7 @@ object SteamSession {
                 changed()
             }
             if (rememberInstalled) {
-                for (game in chosen) writeLaunchRecord(game, dir)
+                for (game in chosen) writeLaunchRecord(game, dir, dlcOff[game.appId].orEmpty())
             }
         }
     }
@@ -458,13 +517,19 @@ object SteamSession {
         dir: String,
         meter: InstallMeter,
         generation: Int,
+        depots: List<Int>,
     ) {
         val failure = AtomicReference<Throwable?>(null)
         setPhase(SteamPhase.DOWNLOADING, "Checking ${game.name}…")
         // One writer on shared storage: two at once drop chunks there.
         // The app-private folder keeps parallel writes.
         val writers = SteamLibrary.fileWriters(appContext, dir)
-        val downloader = DepotDownloader(steam, licenses, false, false, 8, 4, writers)
+        val downloader = DepotDownloader(
+            steam, licenses, false, false,
+            SteamLibrary.downloadThreads(appContext, dir),
+            SteamLibrary.decompressThreads(appContext, dir),
+            writers
+        )
         try {
             activeDownload = downloader
             downloader.addListener(object : IDownloadListener {
@@ -480,7 +545,10 @@ object SteamSession {
                     failure.set(error)
                 }
                 override fun onStatusUpdate(message: String) {}
-                override fun onFileCompleted(depotId: Int, fileName: String, depotPercentComplete: Float) {}
+                override fun onFileCompleted(depotId: Int, fileName: String, depotPercentComplete: Float) {
+                    // The chunk that finishes a file is not reported on its own.
+                    meter.onDepotPercent(depotId, depotPercentComplete)
+                }
                 override fun onChunkCompleted(
                     depotId: Int,
                     depotPercentComplete: Float,
@@ -488,7 +556,7 @@ object SteamSession {
                     bytesUncompressed: Long,
                 ) {
                     // The two totals are for this depot, and they already include this chunk.
-                    meter.onChunk(depotId, bytesCompressed, bytesUncompressed)
+                    meter.onChunk(depotId, depotPercentComplete, bytesCompressed, bytesUncompressed)
                 }
                 override fun onDepotCompleted(depotId: Int, compressedBytes: Long, uncompressedBytes: Long) {}
             })
@@ -501,6 +569,7 @@ object SteamSession {
                     os = "windows",
                     osArch = "64",
                     language = "english",
+                    depot = depots,
                 )
             )
             downloader.finishAdding()
@@ -646,16 +715,8 @@ object SteamSession {
     private fun loadLibrary() {
         val steamApps = apps ?: return
         try {
-            val packageRequests = licenses.take(400).map { PICSRequest(it.packageID, it.accessToken) }
-            val appIds = LinkedHashSet<Int>()
-            for (chunk in packageRequests.chunked(40)) {
-                val result = steamApps.picsGetProductInfo(emptyList(), chunk, false).toFuture().get()
-                for (callback in result.results) {
-                    for (product in callback.packages.values) {
-                        collectAppIds(product.keyValues, appIds)
-                    }
-                }
-            }
+            val appIds = SteamGameUpdate.licensedAppIds(steamApps, licenses)
+            ownedAppIds = appIds
             val gamesFound = ArrayList<SteamGame>()
             for (chunk in appIds.chunked(80)) {
                 val requests = chunk.map { PICSRequest(it) }
@@ -668,15 +729,28 @@ object SteamSession {
                         val name = common["name"].asString()?.takeIf { it.isNotBlank() } ?: continue
                         val launch = windowsLaunch(product.keyValues["config"])
                         val depots = product.keyValues["depots"]
-                        val installBytes = installBytes(depots)
+                        val pins = windowsDepots(depots, appIds)
+                        val base = pins.filter { it.dlcAppId == 0 }
+                        val dlcs = pins.filter { it.dlcAppId > 0 }
+                            .groupBy { it.dlcAppId }
+                            .map { (dlcId, group) ->
+                                val label = group.firstOrNull { it.name.isNotBlank() }?.name ?: "DLC $dlcId"
+                                SteamDlc(dlcId, label, group.sumOf { it.size }, group.map { it.id })
+                            }
+                            .sortedBy { it.name.lowercase() }
+                        val installBytes = (base.sumOf { it.size } + dlcs.sumOf { it.installBytes }).takeIf { it > 0L }
                         val installDir = installDirName(depots, product.keyValues["config"])
                         val iconHash = common["icon"].asString().orEmpty()
-                        gamesFound.add(SteamGame(id, name, launch.first, launch.second, installBytes, installDir, iconHash))
+                        gamesFound.add(SteamGame(
+                            id, name, launch.first, launch.second, installBytes, installDir, iconHash,
+                            dlcs, base.map { it.id }, pins.associate { it.id to it.size },
+                        ))
                     }
                 }
                 if (gamesFound.size >= 250) break
             }
-            games = gamesFound.distinctBy { it.appId }.sortedBy { it.name.lowercase() }
+            val named = applyDlcNames(steamApps, gamesFound)
+            games = named.distinctBy { it.appId }.sortedBy { it.name.lowercase() }
             copiedBytes = libraryDir?.let { SteamLibrary.copiedBytes(it, games) } ?: emptyMap()
             setPhase(SteamPhase.LIBRARY, if (games.isEmpty()) "No Windows games were found." else "")
         } catch (error: Exception) {
@@ -717,33 +791,40 @@ object SteamSession {
 
     // The game reads this record as its installed build. Writing it here keeps a
     // copied folder from being downloaded again the next time the game starts.
-    private fun writeLaunchRecord(game: SteamGame, library: String) {
+    private fun writeLaunchRecord(game: SteamGame, library: String, disabled: Set<Int>) {
         val steamApps = apps ?: return
         val record = File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf")
         try {
-            SteamGameUpdate.writeLaunchRecord(steamApps, game.appId, record, SteamStore.steamId(appContext))
+            SteamGameUpdate.writeLaunchRecord(
+                steamApps, game.appId, record, SteamStore.steamId(appContext), ownedAppIds, disabled,
+            )
         } catch (error: Exception) {
             Log.w(TAG, "Could not write the install record for ${game.appId}", error)
         }
     }
 
-    private fun installBytes(depots: KeyValue): Long? {
-        val pins = windowsDepots(depots)
-        if (pins.isEmpty()) return null
-        val total = pins.sumOf { it.size }
-        return total.takeIf { it > 0L }
-    }
-
-    private fun collectAppIds(node: KeyValue, into: MutableSet<Int>) {
-        if (node.name == "appids") {
-            for (child in node.children) {
-                val value = child.asInteger(0)
-                if (value > 0) into.add(value)
-                val text = child.asString()?.toIntOrNull()
-                if (text != null && text > 0) into.add(text)
+    private fun applyDlcNames(steamApps: SteamApps, games: List<SteamGame>): List<SteamGame> {
+        val wanted = games.flatMap { it.dlcs.map { dlc -> dlc.appId } }.toSet()
+        if (wanted.isEmpty()) return games
+        val names = HashMap<Int, String>()
+        try {
+            for (chunk in wanted.chunked(80)) {
+                val result = steamApps.picsGetProductInfo(chunk.map { PICSRequest(it) }, emptyList(), false)
+                    .toFuture().get(40, TimeUnit.SECONDS)
+                for (callback in result.results) {
+                    for ((id, product) in callback.apps) {
+                        val name = product.keyValues["common"]["name"].asString()?.trim().orEmpty()
+                        if (name.isNotEmpty()) names[id] = name
+                    }
+                }
             }
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read DLC names", error)
         }
-        for (child in node.children) collectAppIds(child, into)
+        if (names.isEmpty()) return games
+        return games.map { game ->
+            game.copy(dlcs = game.dlcs.map { dlc -> names[dlc.appId]?.let { dlc.copy(name = it) } ?: dlc })
+        }
     }
 
     private fun drawQr(url: String?) {
@@ -769,73 +850,117 @@ object SteamSession {
         changed()
     }
 
-    // Chunk callbacks arrive on several write threads. The depot maps keep the
-    // latest total for each depot, so a later chunk replaces the earlier one.
+    // Chunk callbacks arrive on several write threads. Only depots the user
+    // left checked are counted, and their catalog size is the whole bar.
     private class InstallMeter(
         private val total: Long,
         private val onProgress: (InstallProgress) -> Unit,
     ) {
         private var accounted = 0L
-        private var base = 0L
+        private var open = true
+        private var allowed = emptyMap<Int, Long>()
+        private val percent = HashMap<Int, Float>()
         private val compressed = HashMap<Int, Long>()
         private val uncompressed = HashMap<Int, Long>()
         private var markNanos = System.nanoTime()
         private var markCompressed = 0L
-        private var markUncompressed = 0L
         private var speedCompressed = -1L
-        private var speedUncompressed = 0L
         private var lastPublish = 0L
 
         fun written(): Long = synchronized(this) { uncompressed.values.sum() }
 
-        fun begin(alreadyThere: Long) = synchronized(this) {
-            base = accounted + alreadyThere
+        fun begin(depots: Map<Int, Long>) = synchronized(this) {
+            open = true
+            allowed = depots
+            percent.clear()
             compressed.clear()
             uncompressed.clear()
             markNanos = System.nanoTime()
             markCompressed = 0L
-            markUncompressed = 0L
             publish(force = true)
         }
 
         fun complete(gameBytes: Long) = synchronized(this) {
+            open = false
             accounted += gameBytes.coerceAtLeast(0L)
-            base = accounted
+            allowed = emptyMap()
+            percent.clear()
             compressed.clear()
             uncompressed.clear()
             publish(force = true)
         }
 
-        fun onChunk(depotId: Int, depotCompressed: Long, depotUncompressed: Long) = synchronized(this) {
-            compressed[depotId] = depotCompressed
-            uncompressed[depotId] = depotUncompressed
+        fun onDepotPercent(depotId: Int, reported: Float) = synchronized(this) {
+            notePercent(depotId, reported)
+            publish(force = false)
+        }
+
+        fun onChunk(depotId: Int, reported: Float, depotCompressed: Long, depotUncompressed: Long) = synchronized(this) {
+            if (!notePercent(depotId, reported)) return
+            if (depotCompressed > 0L) compressed[depotId] = depotCompressed
+            if (depotUncompressed > 0L) uncompressed[depotId] = depotUncompressed
             val comp = compressed.values.sum()
-            val unc = uncompressed.values.sum()
             val elapsed = System.nanoTime() - markNanos
             if (elapsed >= 1_000_000_000L) {
                 val seconds = elapsed / 1_000_000_000.0
-                speedCompressed = ((comp - markCompressed) / seconds).toLong().coerceAtLeast(0L)
-                speedUncompressed = ((unc - markUncompressed) / seconds).toLong().coerceAtLeast(0L)
+                val instant = ((comp - markCompressed) / seconds).toLong().coerceAtLeast(0L)
+                // Chunks finish in bursts after decompression. A short average is the
+                // download rate, and it does not add the installed size.
+                speedCompressed = if (speedCompressed < 0L) instant else (speedCompressed * 4 + instant) / 5
                 markNanos = System.nanoTime()
                 markCompressed = comp
-                markUncompressed = unc
             }
             publish(force = false)
+        }
+
+        // Returns false when this depot is outside the selection.
+        private fun notePercent(depotId: Int, reported: Float): Boolean {
+            if (allowed.isNotEmpty() && depotId !in allowed) return false
+            val fraction = when {
+                reported <= 0f -> return true
+                reported <= 1f -> reported
+                reported <= 100f -> reported / 100f
+                else -> return true
+            }
+            val known = percent[depotId] ?: 0f
+            if (fraction > known) percent[depotId] = fraction
+            return true
+        }
+
+        private fun selectedDone(): Long {
+            var done = 0L
+            for ((id, known) in allowed) {
+                val pct = percent[id] ?: 0f
+                val unc = uncompressed[id] ?: 0L
+                done += if (known > 0L && pct > 0f) {
+                    (known.toDouble() * pct.toDouble()).toLong().coerceIn(0L, known)
+                } else {
+                    unc.coerceAtMost(if (known > 0L) known else unc)
+                }
+            }
+            return done
         }
 
         private fun publish(force: Boolean) {
             val now = System.currentTimeMillis()
             if (!force && now - lastPublish < 250L) return
             lastPublish = now
-            val done = base + uncompressed.values.sum()
-            val fraction = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+            val comp = compressed.values.sum()
+            val unc = uncompressed.values.sum()
+            val done = accounted + selectedDone()
+            var fraction = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+            if (open && fraction != null && fraction > 0.99f) fraction = 0.99f
             val remain = (total - done).coerceAtLeast(0L)
-            val eta = if (fraction != null && speedUncompressed > 0L && remain > 0L) {
-                remain * 1000L / speedUncompressed
+            // The bar is the selected install size. Time left follows the download
+            // rate, scaled by how much smaller the compressed bytes are.
+            val eta = if (fraction != null && speedCompressed > 0L && remain > 0L && unc > 0L) {
+                val remainCompressed = (remain.toDouble() * comp.toDouble() / unc.toDouble()).toLong()
+                if (remainCompressed > 0L) remainCompressed * 1000L / speedCompressed else -1L
             } else {
                 -1L
             }
-            onProgress(InstallProgress(fraction, speedCompressed, eta))
+            val shown = if (fraction != null && total > 0L) (fraction * total).toLong() else done
+            onProgress(InstallProgress(fraction, speedCompressed, eta, shown, total))
         }
     }
 

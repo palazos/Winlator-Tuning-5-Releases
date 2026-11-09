@@ -21,6 +21,7 @@ import `in`.dragonbra.javasteam.steam.handlers.steamuser.callback.LoggedOnCallba
 import `in`.dragonbra.javasteam.steam.steamclient.SteamClient
 import `in`.dragonbra.javasteam.steam.steamclient.callbackmgr.CallbackManager
 import `in`.dragonbra.javasteam.steam.steamclient.callbacks.ConnectedCallback
+import `in`.dragonbra.javasteam.types.KeyValue
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
@@ -38,8 +39,15 @@ object SteamGameUpdate {
 
     // The wizard writes this after a copied folder is accepted, so the next
     // launch sees the public build and does not download those files again.
-    fun writeLaunchRecord(apps: SteamApps, appId: Int, record: File, steamId: String?) {
-        val info = publishedBuild(apps, appId) ?: return
+    fun writeLaunchRecord(
+        apps: SteamApps,
+        appId: Int,
+        record: File,
+        steamId: String?,
+        licensed: Set<Int>,
+        disabled: Set<Int>,
+    ) {
+        val info = publishedBuild(apps, appId, licensed, disabled) ?: return
         writeRecord(record, info, steamId)
     }
 
@@ -55,11 +63,13 @@ object SteamGameUpdate {
         try {
             onStatus.report("Checking the game version…")
             val outcome = withSteam(account, token) { steam, apps, licenses ->
-                val info = publishedBuild(apps, appId) ?: return@withSteam UpdateOutcome.UNKNOWN
+                val licensed = licensedAppIds(apps, licenses)
+                val disabled = SteamStore.disabledDlc(context)[appId].orEmpty()
+                val info = publishedBuild(apps, appId, licensed, disabled) ?: return@withSteam UpdateOutcome.UNKNOWN
                 val record = File(clientDir, "steamapps/appmanifest_$appId.acf")
                 if (record.isFile && sameBuild(record, info)) return@withSteam UpdateOutcome.CURRENT
                 onStatus.report("Updating ${info.name}…")
-                download(context, steam, licenses, appId, library, info.name, onStatus)
+                download(context, steam, licenses, info, onStatus)
                 writeRecord(record, info, SteamStore.steamId(context))
                 UpdateOutcome.UPDATED
             }
@@ -71,7 +81,12 @@ object SteamGameUpdate {
         }
     }
 
-    private fun publishedBuild(apps: SteamApps, appId: Int): PublishedBuild? {
+    private fun publishedBuild(
+        apps: SteamApps,
+        appId: Int,
+        licensed: Set<Int>,
+        disabled: Set<Int>,
+    ): PublishedBuild? {
         val result = apps.picsGetProductInfo(listOf(PICSRequest(appId)), emptyList(), false)
             .toFuture().get(40, TimeUnit.SECONDS)
         val product = result.results.firstNotNullOfOrNull { it.apps[appId] } ?: return null
@@ -79,12 +94,15 @@ object SteamGameUpdate {
         val name = values["common"]["name"].asString()?.trim().orEmpty().ifBlank { "App $appId" }
         val depots = values["depots"]
         val buildId = depots["branches"]["public"]["buildid"].asString()?.trim().orEmpty()
-        val pins = windowsDepots(depots).filter { it.manifest.isNotEmpty() }
+        val selected = windowsDepots(depots, licensed)
+            .filter { it.dlcAppId == 0 || it.dlcAppId !in disabled }
+        val pins = selected.filter { it.manifest.isNotEmpty() }
         if (buildId.isEmpty() || pins.isEmpty()) return null
         val installDir = depots["installdir"].asString()?.trim().orEmpty()
             .ifBlank { values["config"]["installdir"].asString()?.trim().orEmpty() }
             .ifBlank { "app$appId" }
-        return PublishedBuild(appId, name, installDir, buildId, pins)
+        val limited = if (disabled.isNotEmpty()) selected.map { it.id } else emptyList()
+        return PublishedBuild(appId, name, installDir, buildId, pins, limited)
     }
 
     private fun sameBuild(record: File, info: PublishedBuild): Boolean {
@@ -103,21 +121,25 @@ object SteamGameUpdate {
         context: Context,
         steam: SteamClient,
         licenses: List<License>,
-        appId: Int,
-        library: String,
-        name: String,
+        info: PublishedBuild,
         onStatus: SteamPackages.Status,
     ) {
         val failure = AtomicReference<Throwable?>(null)
+        val library = SteamStore.libraryDir(context) ?: return
         SteamLibrary.removeHollowFiles(File(library))
         SteamWifi.hold(context)
         val writers = SteamLibrary.fileWriters(context, library)
         try {
-            DepotDownloader(steam, licenses, false, false, 8, 4, writers).use { downloader ->
+            DepotDownloader(
+                steam, licenses, false, false,
+                SteamLibrary.downloadThreads(context, library),
+                SteamLibrary.decompressThreads(context, library),
+                writers
+            ).use { downloader ->
             downloader.addListener(object : IDownloadListener {
                 override fun onItemAdded(item: DownloadItem) {}
                 override fun onDownloadStarted(item: DownloadItem) {
-                    onStatus.report("Updating $name…")
+                    onStatus.report("Updating ${info.name}…")
                 }
                 override fun onDownloadCompleted(item: DownloadItem) {}
                 override fun onDownloadFailed(item: DownloadItem, error: Throwable) {
@@ -129,19 +151,20 @@ object SteamGameUpdate {
                 }
                 override fun onFileCompleted(depotId: Int, fileName: String, depotPercentComplete: Float) {
                     val percent = (depotPercentComplete * 100f).toInt().coerceIn(0, 100)
-                    onStatus.report("$name: $percent%")
+                    onStatus.report("${info.name}: $percent%")
                 }
                 override fun onDepotCompleted(depotId: Int, compressedBytes: Long, uncompressedBytes: Long) {}
             })
             downloader.add(
                 AppItem(
-                    appId = appId,
+                    appId = info.appId,
                     installToGameNameDirectory = true,
                     installDirectory = library,
                     branch = "public",
                     os = "windows",
                     osArch = "64",
                     language = "english",
+                    depot = info.limitedDepots,
                 )
             )
             downloader.finishAdding()
@@ -196,7 +219,7 @@ object SteamGameUpdate {
 
     private fun <T> withSteam(account: String, token: String, block: (SteamClient, SteamApps, List<License>) -> T): T {
         SteamCrypto.install()
-        val steam = SteamClient()
+        val steam = SteamLibrary.connectClient()
         val user = steam.getHandler(SteamUser::class.java) ?: throw IOException("Steam user handler is missing.")
         val apps = steam.getHandler(SteamApps::class.java) ?: throw IOException("Steam apps handler is missing.")
         val callbacks = CallbackManager(steam)
@@ -242,6 +265,32 @@ object SteamGameUpdate {
         }
     }
 
+    internal fun licensedAppIds(apps: SteamApps, licenses: List<License>): Set<Int> {
+        val packageRequests = licenses.take(400).map { PICSRequest(it.packageID, it.accessToken) }
+        val appIds = LinkedHashSet<Int>()
+        for (chunk in packageRequests.chunked(40)) {
+            val result = apps.picsGetProductInfo(emptyList(), chunk, false).toFuture().get(40, TimeUnit.SECONDS)
+            for (callback in result.results) {
+                for (product in callback.packages.values) {
+                    collectAppIds(product.keyValues, appIds)
+                }
+            }
+        }
+        return appIds
+    }
+
+    private fun collectAppIds(node: KeyValue, into: MutableSet<Int>) {
+        if (node.name == "appids") {
+            for (child in node.children) {
+                val value = child.asInteger(0)
+                if (value > 0) into.add(value)
+                val text = child.asString()?.toIntOrNull()
+                if (text != null && text > 0) into.add(text)
+            }
+        }
+        for (child in node.children) collectAppIds(child, into)
+    }
+
     private enum class UpdateOutcome { CURRENT, UPDATED, UNKNOWN }
 
     private data class PublishedBuild(
@@ -250,5 +299,6 @@ object SteamGameUpdate {
         val installDir: String,
         val buildId: String,
         val depots: List<SteamDepotPin>,
+        val limitedDepots: List<Int>,
     )
 }

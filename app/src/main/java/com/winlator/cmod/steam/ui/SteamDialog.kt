@@ -76,6 +76,7 @@ import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.winlator.cmod.R
+import com.winlator.cmod.steam.core.SteamStore
 import com.winlator.cmod.steam.library.SteamLibrary
 import com.winlator.cmod.steam.session.InstallProgress
 import com.winlator.cmod.steam.session.SteamPhase
@@ -124,6 +125,7 @@ private fun SteamScreen(onClose: () -> Unit) {
     val selectedIds = SteamSession.selectedIds
     val installedIds = SteamSession.installedIds
     val copiedBytes = SteamSession.copiedBytes
+    val disabledDlc = SteamSession.disabledDlc
     val installProgress = SteamSession.installProgress
     val installingAppId = SteamSession.installingAppId
     // revision is the signal that the session published a new snapshot
@@ -154,7 +156,7 @@ private fun SteamScreen(onClose: () -> Unit) {
                 SteamPhase.GUARD -> Guard()
                 SteamPhase.LIBRARY, SteamPhase.DOWNLOADING -> Wizard(
                     libraryDir, games, account, phase, wizard, selectedIds, installedIds,
-                    copiedBytes, installProgress, installingAppId
+                    copiedBytes, disabledDlc, installProgress, installingAppId
                 )
                 SteamPhase.FAILED -> {
                     Text("Open Steam again to retry.")
@@ -216,12 +218,15 @@ private fun Wizard(
     selectedIds: Set<Int>,
     installedIds: Set<Int>,
     copiedBytes: Map<Int, Long>,
+    disabledDlc: Map<Int, Set<Int>>,
     installProgress: InstallProgress?,
     installingAppId: Int?,
 ) {
     when (wizard) {
         SteamWizard.FOLDER -> FolderStep(libraryDir, account)
-        SteamWizard.GAMES -> GamesStep(libraryDir, games, selectedIds, installedIds, copiedBytes, phase)
+        SteamWizard.GAMES -> GamesStep(
+            libraryDir, games, selectedIds, installedIds, copiedBytes, disabledDlc, phase,
+        )
         SteamWizard.INSTALL -> InstallStep(phase, installProgress, games, installingAppId)
     }
 }
@@ -233,6 +238,7 @@ private fun FolderStep(libraryDir: String?, account: String?) {
     val usingPrivate = libraryDir?.trimEnd('/') == privatePath.trimEnd('/')
     var privateFolder by remember(libraryDir) { mutableStateOf(usingPrivate) }
     var typedPath by remember(libraryDir) { mutableStateOf(if (usingPrivate) "" else libraryDir ?: "") }
+    var effort by remember { mutableStateOf(SteamLibrary.downloadEffort(context)) }
     val chosenPath = if (privateFolder) privatePath else typedPath
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +275,34 @@ private fun FolderStep(libraryDir: String?, account: String?) {
             detail = "Faster writes. Not available over USB.",
             onSelect = { privateFolder = true },
         )
+        if (privateFolder) {
+            Spacer(Modifier.height(8.dp))
+            Text("Download performance", style = MaterialTheme.typography.bodyMedium)
+            FolderChoice(
+                selected = effort == SteamLibrary.DownloadEffort.LIGHT,
+                title = "Low",
+                detail = "Uses little performance. The download is slower.",
+                onSelect = { effort = SteamLibrary.DownloadEffort.LIGHT },
+            )
+            FolderChoice(
+                selected = effort == SteamLibrary.DownloadEffort.NORMAL,
+                title = "Medium",
+                detail = "Uses medium performance.",
+                onSelect = { effort = SteamLibrary.DownloadEffort.NORMAL },
+            )
+            FolderChoice(
+                selected = effort == SteamLibrary.DownloadEffort.HIGH,
+                title = "High",
+                detail = "Uses more performance. Faster when the connection keeps up.",
+                onSelect = { effort = SteamLibrary.DownloadEffort.HIGH },
+            )
+            FolderChoice(
+                selected = effort == SteamLibrary.DownloadEffort.MAXIMUM,
+                title = "Maximum",
+                detail = "Uses the most performance this phone can give.",
+                onSelect = { effort = SteamLibrary.DownloadEffort.MAXIMUM },
+            )
+        }
         val free = freeBytes(chosenPath)
         if (free != null) {
             Spacer(Modifier.height(8.dp))
@@ -278,6 +312,7 @@ private fun FolderStep(libraryDir: String?, account: String?) {
         Button(
             onClick = {
                 if (privateFolder) SteamLibrary.privateLibrary(context).mkdirs()
+                SteamStore.saveDownloadEffort(context, effort.name)
                 SteamSession.useFolder(chosenPath)
             },
             enabled = chosenPath.isNotBlank()
@@ -306,6 +341,7 @@ private fun GamesStep(
     selected: Set<Int>,
     installed: Set<Int>,
     copiedBytes: Map<Int, Long>,
+    disabledDlc: Map<Int, Set<Int>>,
     phase: SteamPhase
 ) {
     val context = LocalContext.current
@@ -317,7 +353,7 @@ private fun GamesStep(
     }
     val busy = phase == SteamPhase.DOWNLOADING
     val picking = games.filter { it.appId in selected && it.appId !in installed }
-    val selectedBytes = picking.sumOf { bytesToFetch(it, copiedBytes) ?: 0L }
+    val selectedBytes = picking.sumOf { it.chosenBytes(disabledDlc[it.appId].orEmpty()) ?: 0L }
     val unknownSizes = picking.count { it.installBytes == null }
     val free = freeBytes(libraryDir)
     val overCapacity = free != null && selectedBytes > free
@@ -352,50 +388,82 @@ private fun GamesStep(
         val shown = games.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
         LazyColumn(Modifier.weight(1f)) {
             items(shown, key = { it.appId }) { game ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val alreadyInstalled = game.appId in installed
-                    Checkbox(
-                        checked = game.appId in selected && !alreadyInstalled,
-                        enabled = !busy && !alreadyInstalled,
-                        onCheckedChange = { if (!alreadyInstalled) SteamSession.toggleGame(game.appId) }
-                    )
-                    GameCapsule(game, Modifier.padding(end = 8.dp))
-                    Text(
-                        game.name,
-                        Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val copied = copiedBytes[game.appId] ?: 0L
-                    val remain = game.installBytes?.let { (it - copied).coerceAtLeast(0L) }
-                    if (copied > 0L && !alreadyInstalled) {
-                        Text(
-                            if (remain == 0L) "Copied" else "Partial",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                val alreadyInstalled = game.appId in installed
+                val off = disabledDlc[game.appId].orEmpty()
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = game.appId in selected && !alreadyInstalled,
+                            enabled = !busy && !alreadyInstalled,
+                            onCheckedChange = { if (!alreadyInstalled) SteamSession.toggleGame(game.appId) }
                         )
-                    }
-                    val shownSize = when {
-                        remain == null -> null
-                        copied > 0L && remain == 0L -> null
-                        else -> remain
-                    }
-                    shownSize?.let { bytes ->
+                        GameCapsule(game, Modifier.padding(end = 8.dp))
                         Text(
-                            formatBytes(context, bytes),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            game.name,
+                            Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        val copied = copiedBytes[game.appId] ?: 0L
+                        val chosen = game.chosenBytes(off)
+                        val remain = chosen?.let { (it - copied).coerceAtLeast(0L) }
+                        if (copied > 0L && !alreadyInstalled) {
+                            Text(
+                                if (remain == 0L) "Copied" else "Partial",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                        }
+                        val shownSize = when {
+                            remain == null -> null
+                            copied > 0L && remain == 0L -> null
+                            else -> remain
+                        }
+                        shownSize?.let { bytes ->
+                            Text(
+                                formatBytes(context, bytes),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                        }
+                        if (alreadyInstalled) {
+                            Text("Installed", style = MaterialTheme.typography.bodySmall)
+                            TextButton(
+                                onClick = { pendingUninstall = game },
+                                enabled = !busy
+                            ) { Text("Uninstall") }
+                        }
                     }
-                    if (alreadyInstalled) {
-                        Text("Installed", style = MaterialTheme.typography.bodySmall)
-                        TextButton(
-                            onClick = { pendingUninstall = game },
-                            enabled = !busy
-                        ) { Text("Uninstall") }
+                    if (game.appId in selected && !alreadyInstalled) {
+                        game.dlcs.forEach { dlc ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 36.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = dlc.appId !in off,
+                                    enabled = !busy,
+                                    onCheckedChange = { SteamSession.toggleDlc(game.appId, dlc.appId) }
+                                )
+                                Text(
+                                    dlc.name,
+                                    Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (dlc.installBytes > 0L) {
+                                    Text(
+                                        formatBytes(context, dlc.installBytes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -418,6 +486,7 @@ private fun InstallStep(
     games: List<com.winlator.cmod.steam.session.SteamGame>,
     installingAppId: Int?,
 ) {
+    val context = LocalContext.current
     val current = games.firstOrNull { it.appId == installingAppId }
     Column(Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
         Text("Configuring the container, Steam, and installing your games.")
@@ -435,7 +504,7 @@ private fun InstallStep(
             } else {
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
             }
-            progressDetail(progress)?.let { detail ->
+            progressDetail(context, progress)?.let { detail ->
                 Spacer(Modifier.height(8.dp))
                 Text(detail, style = MaterialTheme.typography.bodyMedium)
             }
@@ -448,9 +517,12 @@ private fun InstallStep(
     }
 }
 
-private fun progressDetail(progress: InstallProgress?): String? {
+private fun progressDetail(context: android.content.Context, progress: InstallProgress?): String? {
     if (progress == null) return null
     val parts = ArrayList<String>()
+    if (progress.totalBytes > 0L) {
+        parts.add("${formatBytes(context, progress.doneBytes)} / ${formatBytes(context, progress.totalBytes)}")
+    }
     progress.fraction?.let { parts.add("${(it * 100f).toInt().coerceIn(0, 100)}%") }
     if (progress.bytesPerSecond >= 0L) parts.add(formatRate(progress.bytesPerSecond))
     if (progress.remainingMillis >= 0L) parts.add(formatRemaining(progress.remainingMillis))
@@ -536,7 +608,9 @@ private fun GameArt(
             },
             onRelease = { image ->
                 image.tag = null
-                Glide.with(image).clear(image)
+                // The activity is already destroyed when the app is left in the background.
+                // Glide.with(activity) throws and kills the process, which cancels the download.
+                runCatching { Glide.with(image.context.applicationContext).clear(image) }
             }
         )
         if (missing) {
@@ -687,6 +761,9 @@ private fun artExists(url: String): Boolean {
         connectTimeout = 8000
         readTimeout = 8000
         instanceFollowRedirects = true
+        // A full image is not needed to know the file exists, and those bytes
+        // compete with the chunk copies that already fill the heap.
+        setRequestProperty("Range", "bytes=0-0")
     }
     return try {
         connection.responseCode in 200..299
@@ -706,8 +783,15 @@ private fun showArt(
     onFailed: () -> Unit,
 ) {
     if (image.tag != token) return
+    val context = image.context
+    if (context is android.app.Activity && (context.isDestroyed || context.isFinishing)) return
+    val requests = try {
+        Glide.with(image)
+    } catch (_: IllegalArgumentException) {
+        return
+    }
     val blank = ColorDrawable(AndroidColor.rgb(42, 42, 42))
-    Glide.with(image)
+    requests
         .load(url)
         .override(widthPx, heightPx)
         .centerCrop()
@@ -755,12 +839,6 @@ private fun storageSummary(
         else -> "Nothing left to download"
     }
     return "$selectedText · $freeText"
-}
-
-private fun bytesToFetch(game: com.winlator.cmod.steam.session.SteamGame, copiedBytes: Map<Int, Long>): Long? {
-    val total = game.installBytes ?: return null
-    val copied = copiedBytes[game.appId] ?: 0L
-    return (total - copied).coerceAtLeast(0L)
 }
 
 private fun formatBytes(context: android.content.Context, bytes: Long): String =

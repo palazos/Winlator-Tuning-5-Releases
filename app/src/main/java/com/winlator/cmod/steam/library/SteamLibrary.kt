@@ -15,6 +15,10 @@ import com.winlator.cmod.core.ProtonPackageManager
 import com.winlator.cmod.steam.core.SteamStore
 import com.winlator.cmod.steam.session.SteamGame
 import com.winlator.cmod.xenvironment.ImageFs
+import `in`.dragonbra.javasteam.steam.steamclient.SteamClient
+import `in`.dragonbra.javasteam.steam.steamclient.configuration.SteamConfiguration
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -42,6 +46,23 @@ object SteamLibrary {
     // Shared storage drops chunks when two files are written at once.
     private const val SHARED_WRITERS = 1
     private const val PRIVATE_WRITERS = 4
+    // Default private download. The folder step can raise or lower these.
+    // Maximum is 16 and 8: eight cores, and eight connections per Steam server.
+    // This phone's Java heap is 512 MB, so the connections stop there.
+    const val DOWNLOAD_THREADS = 8
+    const val DECOMPRESS_THREADS = 4
+
+    enum class DownloadEffort(val downloads: Int, val decompress: Int) {
+        LIGHT(4, 2),
+        NORMAL(DOWNLOAD_THREADS, DECOMPRESS_THREADS),
+        HIGH(DOWNLOAD_THREADS, 8),
+        MAXIMUM(16, 8);
+
+        companion object {
+            fun fromName(value: String?): DownloadEffort =
+                entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: NORMAL
+        }
+    }
 
     fun privateLibrary(context: Context): File = File(context.filesDir, "steam-library")
 
@@ -51,6 +72,30 @@ object SteamLibrary {
 
     fun fileWriters(context: Context, library: String): Int {
         return if (isPrivateLibrary(context, library)) PRIVATE_WRITERS else SHARED_WRITERS
+    }
+
+    fun downloadEffort(context: Context): DownloadEffort =
+        DownloadEffort.fromName(SteamStore.downloadEffort(context))
+
+    // Shared storage is limited by one writer, so the effort choice stays on the private folder.
+    fun downloadThreads(context: Context, library: String): Int =
+        if (isPrivateLibrary(context, library)) downloadEffort(context).downloads else DOWNLOAD_THREADS
+
+    fun decompressThreads(context: Context, library: String): Int =
+        if (isPrivateLibrary(context, library)) downloadEffort(context).decompress else DECOMPRESS_THREADS
+
+    // OkHttp allows five calls to one host. A game's chunks stay on one CDN
+    // host, so the extra download permits never start and the rate stays near 10 MB/s.
+    fun connectClient(): SteamClient {
+        val perHost = DownloadEffort.MAXIMUM.downloads
+        val http = OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = perHost
+            })
+            .build()
+        val configuration = SteamConfiguration.create { it.withHttpClient(http) }
+        return SteamClient(configuration)
     }
 
     fun prepareContainer(context: Context, libraryDir: String?, onStatus: (String) -> Unit): Container? {
@@ -209,8 +254,8 @@ object SteamLibrary {
 
     // The downloader skips a file once its size matches. A folder that already
     // holds the published size, and the executable Steam names, is that case.
-    fun copyCovers(libraryDir: String, game: SteamGame, copied: Long): Boolean {
-        val total = game.installBytes ?: return false
+    fun copyCovers(libraryDir: String, game: SteamGame, copied: Long, expectedBytes: Long? = game.installBytes): Boolean {
+        val total = expectedBytes ?: return false
         if (copied < total || game.launchExe.isBlank()) return false
         val folder = gameFolder(libraryDir, game.installDir) ?: return false
         val relative = game.launchExe.replace('\\', '/').trimStart('/')

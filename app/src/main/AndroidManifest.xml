@@ -27,6 +27,7 @@
 
     <!-- largeHeap: Steam depot download keeps chunk buffers past the 256MB heap. -->
     <application
+        android:name="com.winlator.cmod.steam.core.SteamApp"
         android:label="Winlator Tuning"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
