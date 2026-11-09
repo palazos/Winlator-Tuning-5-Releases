@@ -179,6 +179,23 @@ object SteamLibrary {
         return File(libraryDir, installDir)
     }
 
+    // A cancelled install must not stay visible as a partial copy. The folder is
+    // only removed when it is the game directory directly under the library.
+    fun discardCancelledDownload(libraryDir: String, game: SteamGame) {
+        val library = File(libraryDir)
+        val folder = gameFolder(libraryDir, game.installDir)
+        if (folder != null && folder.parentFile?.absolutePath?.trimEnd('/') == library.absolutePath.trimEnd('/')) {
+            if (folder.exists()) FileUtils.delete(folder)
+        }
+        File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf").delete()
+        val staging = File(library, ".DepotDownloader")
+        val token = game.appId.toString()
+        val mention = Regex("(^|[^0-9])$token([^0-9]|$)")
+        for (child in staging.listFiles().orEmpty()) {
+            if (mention.containsMatchIn(child.name)) FileUtils.delete(child)
+        }
+    }
+
     fun copiedBytes(libraryDir: String, games: List<SteamGame>): Map<Int, Long> {
         val measured = HashMap<Int, Long>()
         for (game in games) {
@@ -243,8 +260,11 @@ object SteamLibrary {
             val dir = installDirectory(library, Shortcut(container, file))
             if (dir != null) dirs.add(dir)
         }
+        // The shortcut path can miss the folder the downloader created.
+        gameFolder(libraryDir, game.installDir)?.takeIf { it.isDirectory }?.let { dirs.add(it) }
         for (dir in dirs) {
-            if (dir.exists() && !FileUtils.delete(dir)) return "${game.name} could not be removed."
+            if (!dir.exists()) continue
+            if (!FileUtils.delete(dir)) return "${game.name} could not be removed."
         }
         for (file in shortcuts) {
             file.delete()

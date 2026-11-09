@@ -5,6 +5,7 @@ import android.util.Log
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.steam.core.SteamCrypto
 import com.winlator.cmod.steam.core.SteamStore
+import com.winlator.cmod.steam.core.SteamWifi
 import `in`.dragonbra.javasteam.depotdownloader.DepotDownloader
 import `in`.dragonbra.javasteam.depotdownloader.IDownloadListener
 import `in`.dragonbra.javasteam.depotdownloader.data.AppItem
@@ -109,8 +110,10 @@ object SteamGameUpdate {
     ) {
         val failure = AtomicReference<Throwable?>(null)
         SteamLibrary.removeHollowFiles(File(library))
+        SteamWifi.hold(context)
         val writers = SteamLibrary.fileWriters(context, library)
-        DepotDownloader(steam, licenses, false, false, 8, 4, writers).use { downloader ->
+        try {
+            DepotDownloader(steam, licenses, false, false, 8, 4, writers).use { downloader ->
             downloader.addListener(object : IDownloadListener {
                 override fun onItemAdded(item: DownloadItem) {}
                 override fun onDownloadStarted(item: DownloadItem) {
@@ -143,6 +146,9 @@ object SteamGameUpdate {
             )
             downloader.finishAdding()
             downloader.awaitCompletion()
+            }
+        } finally {
+            SteamWifi.release()
         }
         val error = failure.get()
         if (error != null) throw IOException(error.message ?: "Game update failed.", error)

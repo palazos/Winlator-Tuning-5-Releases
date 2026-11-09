@@ -2,6 +2,7 @@ package com.winlator.cmod.steam.ui
 
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.os.StatFs
 import android.text.format.Formatter
 import android.view.ViewGroup
@@ -12,11 +13,14 @@ import androidx.activity.ComponentDialog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,8 +56,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -61,8 +71,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.request.RequestListener
+import com.bumptech.glide.request.target.Target
 import com.winlator.cmod.R
 import com.winlator.cmod.steam.library.SteamLibrary
+import com.winlator.cmod.steam.session.InstallProgress
 import com.winlator.cmod.steam.session.SteamPhase
 import com.winlator.cmod.steam.session.SteamSession
 import com.winlator.cmod.steam.session.SteamWizard
@@ -109,6 +124,8 @@ private fun SteamScreen(onClose: () -> Unit) {
     val selectedIds = SteamSession.selectedIds
     val installedIds = SteamSession.installedIds
     val copiedBytes = SteamSession.copiedBytes
+    val installProgress = SteamSession.installProgress
+    val installingAppId = SteamSession.installingAppId
     // revision is the signal that the session published a new snapshot
     revision.let { }
 
@@ -136,7 +153,8 @@ private fun SteamScreen(onClose: () -> Unit) {
                 SteamPhase.CREDENTIALS -> Credentials(qr)
                 SteamPhase.GUARD -> Guard()
                 SteamPhase.LIBRARY, SteamPhase.DOWNLOADING -> Wizard(
-                    libraryDir, games, account, phase, wizard, selectedIds, installedIds, copiedBytes
+                    libraryDir, games, account, phase, wizard, selectedIds, installedIds,
+                    copiedBytes, installProgress, installingAppId
                 )
                 SteamPhase.FAILED -> {
                     Text("Open Steam again to retry.")
@@ -197,12 +215,14 @@ private fun Wizard(
     wizard: SteamWizard,
     selectedIds: Set<Int>,
     installedIds: Set<Int>,
-    copiedBytes: Map<Int, Long>
+    copiedBytes: Map<Int, Long>,
+    installProgress: InstallProgress?,
+    installingAppId: Int?,
 ) {
     when (wizard) {
         SteamWizard.FOLDER -> FolderStep(libraryDir, account)
         SteamWizard.GAMES -> GamesStep(libraryDir, games, selectedIds, installedIds, copiedBytes, phase)
-        SteamWizard.INSTALL -> InstallStep(phase)
+        SteamWizard.INSTALL -> InstallStep(phase, installProgress, games, installingAppId)
     }
 }
 
@@ -342,7 +362,7 @@ private fun GamesStep(
                         enabled = !busy && !alreadyInstalled,
                         onCheckedChange = { if (!alreadyInstalled) SteamSession.toggleGame(game.appId) }
                     )
-                    GameCapsule(game.appId, Modifier.padding(end = 8.dp))
+                    GameCapsule(game, Modifier.padding(end = 8.dp))
                     Text(
                         game.name,
                         Modifier.weight(1f),
@@ -392,12 +412,35 @@ private fun GamesStep(
 }
 
 @Composable
-private fun InstallStep(phase: SteamPhase) {
-    Column(Modifier.widthIn(max = 420.dp)) {
+private fun InstallStep(
+    phase: SteamPhase,
+    progress: InstallProgress?,
+    games: List<com.winlator.cmod.steam.session.SteamGame>,
+    installingAppId: Int?,
+) {
+    val current = games.firstOrNull { it.appId == installingAppId }
+    Column(Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
         Text("Configuring the container, Steam, and installing your games.")
+        if (phase == SteamPhase.DOWNLOADING && current != null) {
+            Spacer(Modifier.height(12.dp))
+            GameHeader(current)
+            Spacer(Modifier.height(8.dp))
+            Text(current.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         Spacer(Modifier.height(12.dp))
         if (phase == SteamPhase.DOWNLOADING) {
-            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            val fraction = progress?.fraction
+            if (fraction == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            }
+            progressDetail(progress)?.let { detail ->
+                Spacer(Modifier.height(8.dp))
+                Text(detail, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { SteamSession.cancelInstall() }) { Text("Cancel") }
         } else {
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = { SteamSession.chooseMoreGames() }) { Text("Choose more games") }
@@ -405,26 +448,295 @@ private fun InstallStep(phase: SteamPhase) {
     }
 }
 
-// The store capsule is 231x87. A missing image stays a blank tile so the names line up.
+private fun progressDetail(progress: InstallProgress?): String? {
+    if (progress == null) return null
+    val parts = ArrayList<String>()
+    progress.fraction?.let { parts.add("${(it * 100f).toInt().coerceIn(0, 100)}%") }
+    if (progress.bytesPerSecond >= 0L) parts.add(formatRate(progress.bytesPerSecond))
+    if (progress.remainingMillis >= 0L) parts.add(formatRemaining(progress.remainingMillis))
+    return parts.joinToString(" · ").ifBlank { null }
+}
+
+private fun formatRate(bytesPerSecond: Long): String {
+    val units = arrayOf("B/s", "KB/s", "MB/s", "GB/s")
+    var value = bytesPerSecond.toDouble().coerceAtLeast(0.0)
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) {
+        value /= 1024.0
+        unit++
+    }
+    val number = if (unit == 0 || value >= 100.0) "%.0f" else "%.1f"
+    return number.format(java.util.Locale.US, value) + " " + units[unit]
+}
+
+private fun formatRemaining(millis: Long): String {
+    val seconds = (millis / 1000L).coerceAtLeast(0L)
+    val hours = seconds / 3600L
+    val minutes = (seconds % 3600L) / 60L
+    val secs = seconds % 60L
+    return when {
+        hours > 0L -> "$hours h $minutes min left"
+        minutes > 0L -> "$minutes min left"
+        else -> "$secs s left"
+    }
+}
+
+// Store header is 460x215. Other public sizes, then the client icon, cover a missing file.
 @Composable
-private fun GameCapsule(appId: Int, modifier: Modifier = Modifier) {
-    val url = "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/capsule_231x87.jpg"
-    AndroidView(
-        modifier = modifier.size(width = 92.dp, height = 35.dp).clip(RoundedCornerShape(3.dp)),
-        factory = { context ->
-            ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        },
-        update = { image ->
-            val blank = ColorDrawable(AndroidColor.rgb(42, 42, 42))
-            Glide.with(image)
-                .load(url)
-                .centerCrop()
-                .placeholder(blank)
-                .error(ColorDrawable(AndroidColor.rgb(42, 42, 42)))
-                .into(image)
-        },
-        onRelease = { image -> Glide.with(image).clear(image) }
-    )
+private fun GameHeader(game: com.winlator.cmod.steam.session.SteamGame) {
+    val urls = remember(game.appId, game.iconHash) {
+        artUrls(game.appId, game.iconHash, listOf("header.jpg", "library_hero.jpg", "capsule_231x87.jpg", "library_600x900.jpg"))
+    }
+    val density = LocalDensity.current
+    val width = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val height = with(density) { 140.dp.roundToPx() }
+    GameArt(urls, game.name, width, height, large = true, modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(6.dp)))
+}
+
+// The store capsule is 231x87. A missing file falls through to the other sizes.
+@Composable
+private fun GameCapsule(game: com.winlator.cmod.steam.session.SteamGame, modifier: Modifier = Modifier) {
+    val urls = remember(game.appId, game.iconHash) {
+        artUrls(game.appId, game.iconHash, listOf("capsule_231x87.jpg", "header.jpg", "library_hero.jpg", "library_600x900.jpg"))
+    }
+    val density = LocalDensity.current
+    val width = with(density) { 92.dp.roundToPx() }
+    val height = with(density) { 35.dp.roundToPx() }
+    GameArt(urls, game.name, width, height, large = false, modifier = modifier.size(width = 92.dp, height = 35.dp).clip(RoundedCornerShape(3.dp)))
+}
+
+@Composable
+private fun GameArt(
+    urls: List<String>,
+    name: String,
+    widthPx: Int,
+    heightPx: Int,
+    large: Boolean,
+    modifier: Modifier,
+) {
+    var missing by remember(urls) { mutableStateOf(artMissing(urls)) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(AndroidColor.rgb(42, 42, 42))
+                }
+            },
+            update = { image ->
+                if (image.tag == urls) return@AndroidView
+                image.tag = urls
+                missing = artMissing(urls)
+                loadArt(image, urls, widthPx, heightPx) { missing = true }
+            },
+            onRelease = { image ->
+                image.tag = null
+                Glide.with(image).clear(image)
+            }
+        )
+        if (missing) {
+            Text(
+                artInitials(name),
+                color = Color.White,
+                fontWeight = FontWeight.Medium,
+                fontSize = if (large) 28.sp else 12.sp
+            )
+        }
+    }
+}
+
+// One store filename often 404s while another size exists. The client icon covers games with no store art.
+private fun artUrls(appId: Int, iconHash: String, files: List<String>): List<String> {
+    val base = "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/"
+    val urls = files.map { base + it }
+    val hash = iconHash.trim().substringAfterLast('/')
+    if (hash.isEmpty() || hash.any { it.isWhitespace() }) return urls
+    val file = if ('.' in hash) hash else "$hash.jpg"
+    return urls + "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/$appId/$file"
+}
+
+private fun artInitials(name: String): String {
+    val words = name.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return ""
+    if (words.size == 1) return words[0].take(2).uppercase()
+    return "${words.first().first()}${words.last().first()}".uppercase()
+}
+
+// Empty string means every candidate was missing. A later row uses the remembered file
+// instead of waiting on the names that 404.
+private val artChoice = HashMap<String, String>()
+private val artProbe = Executors.newFixedThreadPool(4) { runnable ->
+    Thread(runnable, "steam-art").apply { isDaemon = true }
+}
+
+private fun artKey(urls: List<String>) = urls.joinToString("\n")
+
+private fun artMissing(urls: List<String>): Boolean =
+    synchronized(artChoice) { artChoice[artKey(urls)] == "" }
+
+private fun rememberArt(urls: List<String>, url: String?) {
+    synchronized(artChoice) { artChoice[artKey(urls)] = url ?: "" }
+}
+
+private fun loadArt(image: ImageView, urls: List<String>, widthPx: Int, heightPx: Int, onMissing: () -> Unit) {
+    if (!image.isAttachedToWindow) {
+        image.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: android.view.View) {
+                view.removeOnAttachStateChangeListener(this)
+                if (image.tag == urls) loadArt(image, urls, widthPx, heightPx, onMissing)
+            }
+
+            override fun onViewDetachedFromWindow(view: android.view.View) {
+                view.removeOnAttachStateChangeListener(this)
+            }
+        })
+        return
+    }
+    val known = synchronized(artChoice) { artChoice[artKey(urls)] }
+    if (known != null) {
+        if (known.isEmpty()) {
+            onMissing()
+            return
+        }
+        showArt(image, known, urls, widthPx, heightPx, onFailed = {
+            synchronized(artChoice) { artChoice.remove(artKey(urls)) }
+            showFirstArt(image, urls, widthPx, heightPx, onMissing)
+        })
+        return
+    }
+    showFirstArt(image, urls, widthPx, heightPx, onMissing)
+}
+
+// The first file is the one most rows have, so it starts immediately. The other names
+// are checked together: a missing capsule used to wait out each later file in turn,
+// and Glide also waited until a scroll gave the view a size.
+private fun showFirstArt(
+    image: ImageView,
+    urls: List<String>,
+    widthPx: Int,
+    heightPx: Int,
+    onMissing: () -> Unit,
+) {
+    if (image.tag != urls) return
+    if (urls.isEmpty()) {
+        rememberArt(urls, null)
+        onMissing()
+        return
+    }
+    showArt(image, urls[0], urls, widthPx, heightPx, onFailed = {
+        probeRemainingArt(image, urls, widthPx, heightPx, onMissing)
+    })
+}
+
+private fun probeRemainingArt(
+    image: ImageView,
+    urls: List<String>,
+    widthPx: Int,
+    heightPx: Int,
+    onMissing: () -> Unit,
+) {
+    val rest = urls.drop(1)
+    if (rest.isEmpty()) {
+        if (image.tag != urls) return
+        rememberArt(urls, null)
+        onMissing()
+        return
+    }
+    val found = arrayOfNulls<Boolean>(rest.size)
+    var delivered = false
+    rest.forEachIndexed { index, url ->
+        artProbe.execute {
+            val ok = artExists(url)
+            val winner = synchronized(found) {
+                found[index] = ok
+                if (delivered) return@synchronized null
+                val best = found.indexOfFirst { it == true }
+                val ready = best >= 0 && found.take(best).all { it != null }
+                val choice = when {
+                    ready -> rest[best]
+                    found.all { it == false } -> ""
+                    else -> null
+                }
+                if (choice != null) delivered = true
+                choice
+            } ?: return@execute
+            image.post {
+                if (image.tag != urls) return@post
+                if (winner.isEmpty()) {
+                    rememberArt(urls, null)
+                    onMissing()
+                } else {
+                    rememberArt(urls, winner)
+                    showArt(image, winner, urls, widthPx, heightPx, onFailed = {
+                        rememberArt(urls, null)
+                        onMissing()
+                    })
+                }
+            }
+        }
+    }
+}
+
+private fun artExists(url: String): Boolean {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 8000
+        readTimeout = 8000
+        instanceFollowRedirects = true
+    }
+    return try {
+        connection.responseCode in 200..299
+    } catch (_: Exception) {
+        false
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun showArt(
+    image: ImageView,
+    url: String,
+    token: List<String>,
+    widthPx: Int,
+    heightPx: Int,
+    onFailed: () -> Unit,
+) {
+    if (image.tag != token) return
+    val blank = ColorDrawable(AndroidColor.rgb(42, 42, 42))
+    Glide.with(image)
+        .load(url)
+        .override(widthPx, heightPx)
+        .centerCrop()
+        .placeholder(blank)
+        .listener(object : RequestListener<Drawable> {
+            override fun onLoadFailed(
+                error: GlideException?,
+                model: Any?,
+                target: Target<Drawable>,
+                isFirstResource: Boolean
+            ): Boolean {
+                image.post {
+                    if (image.tag == token) onFailed()
+                }
+                return true
+            }
+
+            override fun onResourceReady(
+                resource: Drawable,
+                model: Any,
+                target: Target<Drawable>?,
+                dataSource: DataSource,
+                isFirstResource: Boolean
+            ): Boolean {
+                rememberArt(token, url)
+                return false
+            }
+        })
+        .into(image)
 }
 
 private fun storageSummary(

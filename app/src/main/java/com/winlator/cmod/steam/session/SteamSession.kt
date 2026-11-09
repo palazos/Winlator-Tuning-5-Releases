@@ -10,6 +10,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.winlator.cmod.steam.core.SteamCrypto
 import com.winlator.cmod.steam.core.SteamStore
+import com.winlator.cmod.steam.core.SteamWifi
 import com.winlator.cmod.steam.library.SteamGameUpdate
 import com.winlator.cmod.steam.library.SteamLibrary
 import com.winlator.cmod.steam.library.installDirName
@@ -40,8 +41,12 @@ import `in`.dragonbra.javasteam.types.KeyValue
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.concurrent.thread
 
 data class SteamGame(
@@ -53,6 +58,8 @@ data class SteamGame(
     val installBytes: Long? = null,
     // Folder name Steam publishes for this app, directly under the chosen library.
     val installDir: String = "",
+    // Client icon hash from product info. Empty when the app has no icon.
+    val iconHash: String = "",
 )
 
 enum class SteamPhase {
@@ -62,6 +69,14 @@ enum class SteamPhase {
 enum class SteamWizard {
     FOLDER, GAMES, INSTALL
 }
+
+// fraction is null until the install size is known. bytesPerSecond and
+// remainingMillis stay negative until one second of chunks has been measured.
+data class InstallProgress(
+    val fraction: Float?,
+    val bytesPerSecond: Long,
+    val remainingMillis: Long,
+)
 
 // One Steam session for the process. The callback thread only pumps events.
 // Login, the library read and the download run on a worker so that pump stays alive.
@@ -92,6 +107,10 @@ object SteamSession {
     // against the published depot size. The download still checks each file.
     @Volatile var copiedBytes: Map<Int, Long> = emptyMap()
         private set
+    @Volatile var installProgress: InstallProgress? = null
+        private set
+    @Volatile var installingAppId: Int? = null
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -101,6 +120,9 @@ object SteamSession {
     private val authenticator = UiAuthenticator()
     private val started = AtomicBoolean(false)
     private val busy = AtomicBoolean(false)
+    private val cancelRequested = AtomicBoolean(false)
+    private val downloadGeneration = AtomicInteger(0)
+    @Volatile private var activeDownload: DepotDownloader? = null
     @Volatile private var guardCode: CompletableFuture<String>? = null
 
     private lateinit var appContext: Context
@@ -275,9 +297,16 @@ object SteamSession {
         val chosen = games.filter { it.appId in selectedIds && it.appId !in installedIds }
         if (dir.isNullOrEmpty() || chosen.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
+        cancelRequested.set(false)
+        val generation = downloadGeneration.incrementAndGet()
         wizard = SteamWizard.INSTALL
+        installProgress = null
+        installingAppId = null
         setPhase(SteamPhase.DOWNLOADING, "Creating the Steam container…")
         worker.execute {
+            SteamWifi.hold(appContext)
+            var rememberInstalled = false
+            val finished = HashSet<Int>()
             try {
                 val container = SteamLibrary.prepareContainer(appContext, dir) { note ->
                     status = note
@@ -296,29 +325,103 @@ object SteamSession {
                     setPhase(SteamPhase.LIBRARY, "The Steam client could not be saved.")
                     return@execute
                 }
+                if (cancelRequested.get()) {
+                    wizard = SteamWizard.GAMES
+                    setPhase(SteamPhase.LIBRARY, "Installation cancelled.")
+                    return@execute
+                }
+                // A preallocated file keeps its final size, so a cancelled install
+                // would otherwise look complete. Measure again after those are gone.
+                SteamLibrary.removeHollowFiles(File(dir))
+                copiedBytes = SteamLibrary.copiedBytes(dir, games)
+                changed()
+                val meter = InstallMeter(chosen.sumOf { it.installBytes ?: 0L }) { progress ->
+                    installProgress = progress
+                    changed()
+                }
                 for (game in chosen) {
-                    if (SteamLibrary.copyCovers(dir, game, copiedBytes[game.appId] ?: 0L)) {
+                    installingAppId = game.appId
+                    changed()
+                    if (cancelRequested.get()) {
+                        dropCancelledDownloads(dir, chosen, finished)
+                        wizard = SteamWizard.GAMES
+                        setPhase(SteamPhase.LIBRARY, "Installation cancelled.")
+                        return@execute
+                    }
+                    val copied = (copiedBytes[game.appId] ?: 0L).let { have ->
+                        val size = game.installBytes
+                        if (size == null) have else have.coerceAtMost(size)
+                    }
+                    if (SteamLibrary.copyCovers(dir, game, copied)) {
                         status = "Using the copied files for ${game.name}…"
-                        changed()
+                        meter.complete(game.installBytes ?: copied)
                     } else {
-                        downloadGame(steam, game, dir)
+                        meter.begin(copied)
+                        downloadGame(steam, game, dir, meter, generation)
+                        if (cancelRequested.get()) {
+                            dropCancelledDownloads(dir, chosen, finished)
+                            wizard = SteamWizard.GAMES
+                            setPhase(SteamPhase.LIBRARY, "Installation cancelled.")
+                            return@execute
+                        }
+                        meter.complete(game.installBytes ?: copied + meter.written())
                     }
                     status = SteamLibrary.attachDownloadedGame(appContext, game, dir)
+                    finished.add(game.appId)
                     changed()
-                    writeLaunchRecord(game, dir)
                     SteamEntry.refreshLibrary()
                 }
                 installedIds = SteamLibrary.installedAppIds(appContext)
+                // The install record asks Steam over the network. The screen is
+                // already done, so that round trip does not hold the button.
                 setPhase(SteamPhase.LIBRARY, "Finished. The selected games are in the library.")
                 SteamEntry.refreshLibrary()
+                rememberInstalled = true
             } catch (error: Exception) {
-                Log.e(TAG, "install failed", error)
-                wizard = SteamWizard.GAMES
-                setPhase(SteamPhase.LIBRARY, error.message ?: "Install failed.")
+                if (cancelRequested.get()) {
+                    dropCancelledDownloads(dir, chosen, finished)
+                    wizard = SteamWizard.GAMES
+                    setPhase(SteamPhase.LIBRARY, "Installation cancelled.")
+                } else {
+                    Log.e(TAG, "install failed", error)
+                    wizard = SteamWizard.GAMES
+                    setPhase(SteamPhase.LIBRARY, error.message ?: "Install failed.")
+                }
             } finally {
+                activeDownload = null
+                if (rememberInstalled) {
+                    val measured = HashMap(copiedBytes)
+                    for (game in chosen) {
+                        val size = game.installBytes ?: continue
+                        measured[game.appId] = size
+                    }
+                    copiedBytes = measured
+                }
+                SteamWifi.release()
                 busy.set(false)
+                changed()
+            }
+            if (rememberInstalled) {
+                for (game in chosen) writeLaunchRecord(game, dir)
             }
         }
+    }
+
+    private fun dropCancelledDownloads(dir: String, games: List<SteamGame>, finished: Set<Int>) {
+        val measured = HashMap(copiedBytes)
+        for (game in games) {
+            if (game.appId in finished) continue
+            SteamLibrary.discardCancelledDownload(dir, game)
+            measured.remove(game.appId)
+        }
+        copiedBytes = measured
+    }
+
+    fun cancelInstall() {
+        if (!busy.get() || wizard != SteamWizard.INSTALL) return
+        cancelRequested.set(true)
+        status = "Cancelling…"
+        changed()
     }
 
     fun beginUninstall(appIds: Set<Int> = selectedIds) {
@@ -337,6 +440,7 @@ object SteamSession {
                 }
                 installedIds = SteamLibrary.installedAppIds(appContext)
                 selectedIds = selectedIds - chosen.map { it.appId }.toSet()
+                copiedBytes = SteamLibrary.copiedBytes(dir, games)
                 setPhase(SteamPhase.LIBRARY, notes.joinToString(" "))
                 SteamEntry.refreshLibrary()
             } catch (error: Exception) {
@@ -348,16 +452,21 @@ object SteamSession {
         }
     }
 
-    private fun downloadGame(steam: SteamClient, game: SteamGame, dir: String) {
+    private fun downloadGame(
+        steam: SteamClient,
+        game: SteamGame,
+        dir: String,
+        meter: InstallMeter,
+        generation: Int,
+    ) {
         val failure = AtomicReference<Throwable?>(null)
         setPhase(SteamPhase.DOWNLOADING, "Checking ${game.name}…")
-        // A failed write is still counted as finished, so an empty file of the
-        // right size would be skipped on the next run. Remove those first.
-        SteamLibrary.removeHollowFiles(File(dir))
         // One writer on shared storage: two at once drop chunks there.
         // The app-private folder keeps parallel writes.
         val writers = SteamLibrary.fileWriters(appContext, dir)
-        DepotDownloader(steam, licenses, false, false, 8, 4, writers).use { downloader ->
+        val downloader = DepotDownloader(steam, licenses, false, false, 8, 4, writers)
+        try {
+            activeDownload = downloader
             downloader.addListener(object : IDownloadListener {
                 override fun onItemAdded(item: DownloadItem) {}
                 override fun onDownloadStarted(item: DownloadItem) {
@@ -370,16 +479,16 @@ object SteamSession {
                     Log.e(TAG, "download failed", error)
                     failure.set(error)
                 }
-                override fun onStatusUpdate(message: String) {
-                    if (phase == SteamPhase.DOWNLOADING) {
-                        status = message
-                        changed()
-                    }
-                }
-                override fun onFileCompleted(depotId: Int, fileName: String, depotPercentComplete: Float) {
-                    val percent = (depotPercentComplete * 100f).toInt().coerceIn(0, 100)
-                    status = "${game.name}: $percent%"
-                    changed()
+                override fun onStatusUpdate(message: String) {}
+                override fun onFileCompleted(depotId: Int, fileName: String, depotPercentComplete: Float) {}
+                override fun onChunkCompleted(
+                    depotId: Int,
+                    depotPercentComplete: Float,
+                    bytesCompressed: Long,
+                    bytesUncompressed: Long,
+                ) {
+                    // The two totals are for this depot, and they already include this chunk.
+                    meter.onChunk(depotId, bytesCompressed, bytesUncompressed)
                 }
                 override fun onDepotCompleted(depotId: Int, compressedBytes: Long, uncompressedBytes: Long) {}
             })
@@ -395,10 +504,39 @@ object SteamSession {
                 )
             )
             downloader.finishAdding()
-            downloader.awaitCompletion()
+            // close() does not finish this wait, so a cancel would sit on
+            // "Cancelling…" until every file write returned.
+            val pending = downloader.getCompletion()
+            while (!pending.isDone) {
+                if (cancelRequested.get()) break
+                try {
+                    pending.get(200, TimeUnit.MILLISECONDS)
+                } catch (_: TimeoutException) {
+                }
+            }
+        } finally {
+            activeDownload = null
+            val cancelled = cancelRequested.get()
+            releaseDownload(downloader) {
+                if (!cancelled || downloadGeneration.get() != generation) return@releaseDownload
+                SteamLibrary.discardCancelledDownload(dir, game)
+                val measured = HashMap(copiedBytes)
+                measured.remove(game.appId)
+                copiedBytes = measured
+                changed()
+            }
         }
+        if (cancelRequested.get()) return
         val error = failure.get()
         if (error != null) throw IllegalStateException(error.message ?: "Download failed.", error)
+    }
+
+    // Closing waits on in-flight writes. That must not block the install thread or the UI.
+    private fun releaseDownload(downloader: DepotDownloader, after: () -> Unit) {
+        thread(name = "steam-download-stop", isDaemon = true) {
+            runCatching { downloader.close() }
+            after()
+        }
     }
 
     private fun onConnected(callback: ConnectedCallback) {
@@ -532,7 +670,8 @@ object SteamSession {
                         val depots = product.keyValues["depots"]
                         val installBytes = installBytes(depots)
                         val installDir = installDirName(depots, product.keyValues["config"])
-                        gamesFound.add(SteamGame(id, name, launch.first, launch.second, installBytes, installDir))
+                        val iconHash = common["icon"].asString().orEmpty()
+                        gamesFound.add(SteamGame(id, name, launch.first, launch.second, installBytes, installDir, iconHash))
                     }
                 }
                 if (gamesFound.size >= 250) break
@@ -623,7 +762,81 @@ object SteamSession {
     private fun setPhase(next: SteamPhase, message: String) {
         phase = next
         status = message
+        if (next != SteamPhase.DOWNLOADING) {
+            installProgress = null
+            installingAppId = null
+        }
         changed()
+    }
+
+    // Chunk callbacks arrive on several write threads. The depot maps keep the
+    // latest total for each depot, so a later chunk replaces the earlier one.
+    private class InstallMeter(
+        private val total: Long,
+        private val onProgress: (InstallProgress) -> Unit,
+    ) {
+        private var accounted = 0L
+        private var base = 0L
+        private val compressed = HashMap<Int, Long>()
+        private val uncompressed = HashMap<Int, Long>()
+        private var markNanos = System.nanoTime()
+        private var markCompressed = 0L
+        private var markUncompressed = 0L
+        private var speedCompressed = -1L
+        private var speedUncompressed = 0L
+        private var lastPublish = 0L
+
+        fun written(): Long = synchronized(this) { uncompressed.values.sum() }
+
+        fun begin(alreadyThere: Long) = synchronized(this) {
+            base = accounted + alreadyThere
+            compressed.clear()
+            uncompressed.clear()
+            markNanos = System.nanoTime()
+            markCompressed = 0L
+            markUncompressed = 0L
+            publish(force = true)
+        }
+
+        fun complete(gameBytes: Long) = synchronized(this) {
+            accounted += gameBytes.coerceAtLeast(0L)
+            base = accounted
+            compressed.clear()
+            uncompressed.clear()
+            publish(force = true)
+        }
+
+        fun onChunk(depotId: Int, depotCompressed: Long, depotUncompressed: Long) = synchronized(this) {
+            compressed[depotId] = depotCompressed
+            uncompressed[depotId] = depotUncompressed
+            val comp = compressed.values.sum()
+            val unc = uncompressed.values.sum()
+            val elapsed = System.nanoTime() - markNanos
+            if (elapsed >= 1_000_000_000L) {
+                val seconds = elapsed / 1_000_000_000.0
+                speedCompressed = ((comp - markCompressed) / seconds).toLong().coerceAtLeast(0L)
+                speedUncompressed = ((unc - markUncompressed) / seconds).toLong().coerceAtLeast(0L)
+                markNanos = System.nanoTime()
+                markCompressed = comp
+                markUncompressed = unc
+            }
+            publish(force = false)
+        }
+
+        private fun publish(force: Boolean) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastPublish < 250L) return
+            lastPublish = now
+            val done = base + uncompressed.values.sum()
+            val fraction = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+            val remain = (total - done).coerceAtLeast(0L)
+            val eta = if (fraction != null && speedUncompressed > 0L && remain > 0L) {
+                remain * 1000L / speedUncompressed
+            } else {
+                -1L
+            }
+            onProgress(InstallProgress(fraction, speedCompressed, eta))
+        }
     }
 
     private fun changed() {
