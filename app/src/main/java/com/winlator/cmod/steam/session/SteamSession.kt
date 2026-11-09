@@ -354,9 +354,10 @@ object SteamSession {
         // A failed write is still counted as finished, so an empty file of the
         // right size would be skipped on the next run. Remove those first.
         SteamLibrary.removeHollowFiles(File(dir))
-        // One file at a time. Two writers at once on Android shared storage
-        // drop chunks and leave the preallocated file empty.
-        DepotDownloader(steam, licenses, false, false, 8, 4, 1).use { downloader ->
+        // One writer on shared storage: two at once drop chunks there.
+        // The app-private folder keeps parallel writes.
+        val writers = SteamLibrary.fileWriters(appContext, dir)
+        DepotDownloader(steam, licenses, false, false, 8, 4, writers).use { downloader ->
             downloader.addListener(object : IDownloadListener {
                 override fun onItemAdded(item: DownloadItem) {}
                 override fun onDownloadStarted(item: DownloadItem) {

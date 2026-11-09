@@ -39,6 +39,19 @@ object SteamLibrary {
     // Shipped in assets/dxwrapper. VKD3D 2.x does not work with DXVK 1.x.
     private const val BUNDLED_VKD3D = "2.14.1"
     private const val VKD3D_DXVK = "2.3.1"
+    // Shared storage drops chunks when two files are written at once.
+    private const val SHARED_WRITERS = 1
+    private const val PRIVATE_WRITERS = 4
+
+    fun privateLibrary(context: Context): File = File(context.filesDir, "steam-library")
+
+    fun isPrivateLibrary(context: Context, library: String): Boolean {
+        return library.trimEnd('/') == privateLibrary(context).absolutePath.trimEnd('/')
+    }
+
+    fun fileWriters(context: Context, library: String): Int {
+        return if (isPrivateLibrary(context, library)) PRIVATE_WRITERS else SHARED_WRITERS
+    }
 
     fun prepareContainer(context: Context, libraryDir: String?, onStatus: (String) -> Unit): Container? {
         synchronized(this) {

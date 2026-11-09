@@ -10,6 +10,7 @@ import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +62,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import com.bumptech.glide.Glide
 import com.winlator.cmod.R
+import com.winlator.cmod.steam.library.SteamLibrary
 import com.winlator.cmod.steam.session.SteamPhase
 import com.winlator.cmod.steam.session.SteamSession
 import com.winlator.cmod.steam.session.SteamWizard
@@ -206,37 +209,72 @@ private fun Wizard(
 @Composable
 private fun FolderStep(libraryDir: String?, account: String?) {
     val context = LocalContext.current
-    var typedPath by remember(libraryDir) { mutableStateOf(libraryDir ?: "") }
-    Column(Modifier.fillMaxSize()) {
+    val privatePath = SteamLibrary.privateLibrary(context).absolutePath
+    val usingPrivate = libraryDir?.trimEnd('/') == privatePath.trimEnd('/')
+    var privateFolder by remember(libraryDir) { mutableStateOf(usingPrivate) }
+    var typedPath by remember(libraryDir) { mutableStateOf(if (usingPrivate) "" else libraryDir ?: "") }
+    val chosenPath = if (privateFolder) privatePath else typedPath
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(account ?: "Games folder", fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             TextButton(onClick = { SteamSession.signOut() }) { Text("Sign out") }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Choose the folder where the games and the Steam client will be stored.")
+        Text("Choose where the games and the Steam client are stored.")
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            typedPath,
-            { typedPath = it },
-            Modifier.fillMaxWidth(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { SteamSession.useFolder(typedPath) })
+        FolderChoice(
+            selected = !privateFolder,
+            title = "Shared folder",
+            detail = "Slower writes. Available over USB.",
+            onSelect = { privateFolder = false },
         )
-        val free = freeBytes(typedPath)
+        if (!privateFolder) {
+            OutlinedTextField(
+                typedPath,
+                { typedPath = it },
+                Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { SteamSession.useFolder(typedPath) })
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                context.startActivity(android.content.Intent(context, SteamDirectoryActivity::class.java))
+            }) { Text("Choose") }
+        }
+        Spacer(Modifier.height(12.dp))
+        FolderChoice(
+            selected = privateFolder,
+            title = "Private folder",
+            detail = "Faster writes. Not available over USB.",
+            onSelect = { privateFolder = true },
+        )
+        val free = freeBytes(chosenPath)
         if (free != null) {
             Spacer(Modifier.height(8.dp))
             Text("${formatBytes(context, free)} free", style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                context.startActivity(android.content.Intent(context, SteamDirectoryActivity::class.java))
-            }) { Text("Choose") }
-            Button(
-                onClick = { SteamSession.useFolder(typedPath) },
-                enabled = typedPath.isNotBlank()
-            ) { Text("Next") }
+        Button(
+            onClick = {
+                if (privateFolder) SteamLibrary.privateLibrary(context).mkdirs()
+                SteamSession.useFolder(chosenPath)
+            },
+            enabled = chosenPath.isNotBlank()
+        ) { Text("Next") }
+    }
+}
+
+@Composable
+private fun FolderChoice(selected: Boolean, title: String, detail: String, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onSelect),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(Modifier.padding(start = 4.dp)) {
+            Text(title)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

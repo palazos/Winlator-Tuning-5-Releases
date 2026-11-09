@@ -58,7 +58,7 @@ object SteamGameUpdate {
                 val record = File(clientDir, "steamapps/appmanifest_$appId.acf")
                 if (record.isFile && sameBuild(record, info)) return@withSteam UpdateOutcome.CURRENT
                 onStatus.report("Updating ${info.name}…")
-                download(steam, licenses, appId, library, info.name, onStatus)
+                download(context, steam, licenses, appId, library, info.name, onStatus)
                 writeRecord(record, info, SteamStore.steamId(context))
                 UpdateOutcome.UPDATED
             }
@@ -99,6 +99,7 @@ object SteamGameUpdate {
     }
 
     private fun download(
+        context: Context,
         steam: SteamClient,
         licenses: List<License>,
         appId: Int,
@@ -108,7 +109,8 @@ object SteamGameUpdate {
     ) {
         val failure = AtomicReference<Throwable?>(null)
         SteamLibrary.removeHollowFiles(File(library))
-        DepotDownloader(steam, licenses, false, false, 8, 4, 1).use { downloader ->
+        val writers = SteamLibrary.fileWriters(context, library)
+        DepotDownloader(steam, licenses, false, false, 8, 4, writers).use { downloader ->
             downloader.addListener(object : IDownloadListener {
                 override fun onItemAdded(item: DownloadItem) {}
                 override fun onDownloadStarted(item: DownloadItem) {
