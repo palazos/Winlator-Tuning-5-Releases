@@ -104,6 +104,7 @@ import com.winlator.cmod.widget.WinlatorHUD;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.widget.LogView;
 import com.winlator.cmod.widget.MagnifierView;
+import com.winlator.cmod.touchsim.TouchSimSession;
 import com.winlator.cmod.touchsim.TouchSimSidebar;
 import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.widget.XServerRendererView;
@@ -1391,6 +1392,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         inputControlsView.setXServer(xServer);
         inputControlsView.setVisibility(View.GONE);
         rootView.addView(inputControlsView);
+        updateTouchSimWin32Buttons();
 
         boolean isTimeoutEnabled = preferences.getBoolean("touchscreen_timeout_enabled", false);
         if (isTimeoutEnabled) {
@@ -2648,6 +2650,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
+    // Proton 11 and a visible controller profile take mouse buttons from Win32.
+    // The X cursor still moves, so a click that only goes through X never lands.
+    private void updateTouchSimWin32Buttons() {
+        boolean proton11 = wineInfo != null && wineInfo.identifier() != null
+                && wineInfo.identifier().contains("proton-11");
+        boolean profile = inputControlsView != null && inputControlsView.getVisibility() == View.VISIBLE;
+        TouchSimSession.setWin32Buttons(proton11 || profile);
+    }
+
     private void showInputControls(ControlsProfile profile) {
         if (timeoutHandler != null && hideControlsRunnable != null) {
             timeoutHandler.removeCallbacks(hideControlsRunnable);
@@ -2656,6 +2667,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         inputControlsView.setProfile(profile);
         inputControlsView.setVisibility(View.VISIBLE);
         inputControlsView.requestFocus();
+        updateTouchSimWin32Buttons();
 
         touchpadView.setSensitivity(profile.getCursorSpeed() * globalCursorSpeed);
         touchpadView.setPointerButtonRightEnabled(false);
@@ -2672,6 +2684,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         inputControlsView.setShowTouchscreenControls(true);
         inputControlsView.setVisibility(View.GONE);
         inputControlsView.setProfile(null);
+        updateTouchSimWin32Buttons();
 
         touchpadView.setSensitivity(globalCursorSpeed);
         touchpadView.setPointerButtonLeftEnabled(true);

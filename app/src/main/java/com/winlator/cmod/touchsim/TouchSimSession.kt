@@ -5,6 +5,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import com.winlator.cmod.winhandler.MouseEventFlags
 import com.winlator.cmod.xserver.Pointer
 import com.winlator.cmod.xserver.XServer
 import java.lang.ref.WeakReference
@@ -66,6 +67,9 @@ object TouchSimSession {
     private var scrollAccum = 0f
     private var scrollInverted = false
     private var scrollSensitivity = SCROLL_SENSITIVITY_DEFAULT
+    // Proton 11 and an active controller profile read the button from Win32,
+    // while the pointer position still comes from the X cursor.
+    private var win32Buttons = false
 
     private val commitLeft = Runnable {
         val server = serverRef?.get() ?: return@Runnable
@@ -107,6 +111,11 @@ object TouchSimSession {
         autoButton = next
         if (wasDown && server != null) pressLeft(server)
         if (wasOpposite && server != null) pressOpposite(server)
+    }
+
+    @JvmStatic
+    fun setWin32Buttons(enabled: Boolean) {
+        win32Buttons = enabled
     }
 
     @JvmStatic
@@ -379,18 +388,21 @@ object TouchSimSession {
     private fun pressLeft(xServer: XServer) {
         if (leftDown || xServer.isMouseDisabled()) return
         xServer.injectPointerButtonPress(autoButton)
+        sendWin32Button(xServer, autoButton, true, 0)
         leftDown = true
     }
 
     private fun releaseLeft(xServer: XServer) {
         if (!leftDown || xServer.isMouseDisabled()) return
         xServer.injectPointerButtonRelease(autoButton)
+        sendWin32Button(xServer, autoButton, false, 0)
         leftDown = false
     }
 
     private fun pressOpposite(xServer: XServer) {
         if (oppositeDown || xServer.isMouseDisabled()) return
         xServer.injectPointerButtonPress(oppositeButton())
+        sendWin32Button(xServer, oppositeButton(), true, 0)
         oppositeDown = true
     }
 
@@ -398,11 +410,24 @@ object TouchSimSession {
         if (!oppositeDown) return
         oppositeDown = false
         if (!xServer.isMouseDisabled()) xServer.injectPointerButtonRelease(oppositeButton())
+        sendWin32Button(xServer, oppositeButton(), false, 0)
     }
 
     private fun wheel(xServer: XServer, button: Pointer.Button) {
         if (xServer.isMouseDisabled()) return
         xServer.injectPointerButtonPress(button)
         xServer.injectPointerButtonRelease(button)
+        val delta = if (button == Pointer.Button.BUTTON_SCROLL_UP) 120 else -120
+        sendWin32Button(xServer, button, true, delta)
+    }
+
+    // Relative mode already forwards the X button into WinHandler. Sending it
+    // again would click twice. A zero delta presses the button without moving.
+    private fun sendWin32Button(xServer: XServer, button: Pointer.Button, down: Boolean, wheelDelta: Int) {
+        if (!win32Buttons || xServer.isRelativeMouseMovement()) return
+        val handler = xServer.winHandler ?: return
+        val flags = MouseEventFlags.getFlagFor(button, down)
+        if (flags == 0) return
+        handler.mouseEvent(flags, 0, 0, wheelDelta)
     }
 }

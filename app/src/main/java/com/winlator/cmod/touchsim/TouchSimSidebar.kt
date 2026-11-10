@@ -143,10 +143,10 @@ object TouchSimSidebar {
                 // Relative mode sends clicks through WinHandler at (0, 0), so the
                 // absolute pointer would not land on the touch.
                 restoreRelative = relativeSwitch?.isChecked == true
+                // Let the switch listener turn relative mode off. Swallowing it
+                // left clicks on the Win32 cursor while the X pointer still moved.
                 if (restoreRelative && relativeSwitch != null) {
-                    updating = true
                     relativeSwitch.isChecked = false
-                    updating = false
                 }
                 val keepAuto = TouchSimSession.isAutoClick()
                 updating = true
