@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -613,41 +611,38 @@ private fun formatRemaining(millis: Long): String {
     }
 }
 
-// Store header is 460x215. Other public sizes, then the client icon, cover a missing file.
+// The install banner and the list tile share the first store image that exists.
 @Composable
 private fun GameHeader(game: com.winlator.cmod.steam.session.SteamGame) {
-    val urls = remember(game.appId, game.iconHash) {
-        artUrls(game.appId, game.iconHash, listOf("header.jpg", "library_hero.jpg", "capsule_231x87.jpg", "library_600x900.jpg"))
-    }
+    val context = LocalContext.current
+    val urls = remember(game.appId, game.iconHash) { artUrls(game.appId, game.iconHash) }
+    val cache = remember(game.appId) { artCacheFile(context, game.appId, "art") }
     val density = LocalDensity.current
     val width = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val height = with(density) { 140.dp.roundToPx() }
-    GameArt(urls, game.name, width, height, large = true, modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(6.dp)))
+    GameArt(cache, urls, width, height, modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(6.dp)))
 }
 
-// The store capsule is 231x87. A missing file falls through to the other sizes.
 @Composable
 private fun GameCapsule(game: com.winlator.cmod.steam.session.SteamGame, modifier: Modifier = Modifier) {
-    val urls = remember(game.appId, game.iconHash) {
-        artUrls(game.appId, game.iconHash, listOf("capsule_231x87.jpg", "header.jpg", "library_hero.jpg", "library_600x900.jpg"))
-    }
+    val context = LocalContext.current
+    val urls = remember(game.appId, game.iconHash) { artUrls(game.appId, game.iconHash) }
+    val cache = remember(game.appId) { artCacheFile(context, game.appId, "art") }
     val density = LocalDensity.current
     val width = with(density) { 92.dp.roundToPx() }
     val height = with(density) { 35.dp.roundToPx() }
-    GameArt(urls, game.name, width, height, large = false, modifier = modifier.size(width = 92.dp, height = 35.dp).clip(RoundedCornerShape(3.dp)))
+    GameArt(cache, urls, width, height, modifier = modifier.size(width = 92.dp, height = 35.dp).clip(RoundedCornerShape(3.dp)))
 }
 
 @Composable
 private fun GameArt(
+    cache: File,
     urls: List<String>,
-    name: String,
     widthPx: Int,
     heightPx: Int,
-    large: Boolean,
     modifier: Modifier,
 ) {
-    var missing by remember(urls) { mutableStateOf(artMissing(urls)) }
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(modifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
@@ -661,10 +656,9 @@ private fun GameArt(
                 }
             },
             update = { image ->
-                if (image.tag == urls) return@AndroidView
-                image.tag = urls
-                missing = artMissing(urls)
-                loadArt(image, urls, widthPx, heightPx) { missing = true }
+                if (image.tag == cache.path) return@AndroidView
+                image.tag = cache.path
+                loadArt(image, cache, urls, widthPx, heightPx)
             },
             onRelease = { image ->
                 image.tag = null
@@ -673,56 +667,50 @@ private fun GameArt(
                 runCatching { Glide.with(image.context.applicationContext).clear(image) }
             }
         )
-        if (missing) {
-            Text(
-                artInitials(name),
-                color = Color.White,
-                fontWeight = FontWeight.Medium,
-                fontSize = if (large) 28.sp else 12.sp
-            )
-        }
     }
 }
 
-// One store filename often 404s while another size exists. The client icon covers games with no store art.
-private fun artUrls(appId: Int, iconHash: String, files: List<String>): List<String> {
+// Wide store art first. The portrait, the logo and the client icon are later,
+// so a game that never uploaded a capsule still gets a picture of itself.
+private val ART_FILES = listOf(
+    "capsule_231x87.jpg",
+    "header.jpg",
+    "capsule_467x181.jpg",
+    "capsule_616x353.jpg",
+    "library_header.jpg",
+    "library_hero.jpg",
+    "library_600x900.jpg",
+    "logo.png",
+)
+
+private fun artUrls(appId: Int, iconHash: String): List<String> {
     val base = "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/"
-    val urls = files.map { base + it }
+    val urls = ART_FILES.map { base + it }
     val hash = iconHash.trim().substringAfterLast('/')
     if (hash.isEmpty() || hash.any { it.isWhitespace() }) return urls
     val file = if ('.' in hash) hash else "$hash.jpg"
     return urls + "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/$appId/$file"
 }
 
-private fun artInitials(name: String): String {
-    val words = name.split(Regex("\\s+")).filter { it.isNotEmpty() }
-    if (words.isEmpty()) return ""
-    if (words.size == 1) return words[0].take(2).uppercase()
-    return "${words.first().first()}${words.last().first()}".uppercase()
-}
+private fun artCacheFile(context: android.content.Context, appId: Int, slot: String): File =
+    File(context.applicationContext.cacheDir, "steam-art/$appId-$slot")
 
-// Empty string means every candidate was missing. A later row uses the remembered file
-// instead of waiting on the names that 404.
-private val artChoice = HashMap<String, String>()
+// A saved file is shown on the next visit. ".none" means every candidate was missing,
+// so opening the library again does not ask the network.
 private val artProbe = Executors.newFixedThreadPool(4) { runnable ->
     Thread(runnable, "steam-art").apply { isDaemon = true }
 }
 
-private fun artKey(urls: List<String>) = urls.joinToString("\n")
+private const val ART_MIN_BYTES = 2048
 
-private fun artMissing(urls: List<String>): Boolean =
-    synchronized(artChoice) { artChoice[artKey(urls)] == "" }
+private fun artNoneFile(cache: File) = File(cache.parentFile, cache.name + ".none")
 
-private fun rememberArt(urls: List<String>, url: String?) {
-    synchronized(artChoice) { artChoice[artKey(urls)] = url ?: "" }
-}
-
-private fun loadArt(image: ImageView, urls: List<String>, widthPx: Int, heightPx: Int, onMissing: () -> Unit) {
+private fun loadArt(image: ImageView, cache: File, urls: List<String>, widthPx: Int, heightPx: Int) {
     if (!image.isAttachedToWindow) {
         image.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: android.view.View) {
                 view.removeOnAttachStateChangeListener(this)
-                if (image.tag == urls) loadArt(image, urls, widthPx, heightPx, onMissing)
+                if (image.tag == cache.path) loadArt(image, cache, urls, widthPx, heightPx)
             }
 
             override fun onViewDetachedFromWindow(view: android.view.View) {
@@ -731,102 +719,63 @@ private fun loadArt(image: ImageView, urls: List<String>, widthPx: Int, heightPx
         })
         return
     }
-    val known = synchronized(artChoice) { artChoice[artKey(urls)] }
-    if (known != null) {
-        if (known.isEmpty()) {
-            onMissing()
-            return
-        }
-        showArt(image, known, urls, widthPx, heightPx, onFailed = {
-            synchronized(artChoice) { artChoice.remove(artKey(urls)) }
-            showFirstArt(image, urls, widthPx, heightPx, onMissing)
+    if (cache.isFile && cache.length() >= ART_MIN_BYTES) {
+        showArt(image, cache, cache.path, widthPx, heightPx, onFailed = {
+            cache.delete()
+            fetchArt(image, cache, urls, widthPx, heightPx)
         })
         return
     }
-    showFirstArt(image, urls, widthPx, heightPx, onMissing)
+    if (artNoneFile(cache).isFile) return
+    fetchArt(image, cache, urls, widthPx, heightPx)
 }
 
-// The first file is the one most rows have, so it starts immediately. The other names
-// are checked together: a missing capsule used to wait out each later file in turn,
-// and Glide also waited until a scroll gave the view a size.
-private fun showFirstArt(
-    image: ImageView,
-    urls: List<String>,
-    widthPx: Int,
-    heightPx: Int,
-    onMissing: () -> Unit,
-) {
-    if (image.tag != urls) return
-    if (urls.isEmpty()) {
-        rememberArt(urls, null)
-        onMissing()
-        return
-    }
-    showArt(image, urls[0], urls, widthPx, heightPx, onFailed = {
-        probeRemainingArt(image, urls, widthPx, heightPx, onMissing)
-    })
-}
-
-private fun probeRemainingArt(
-    image: ImageView,
-    urls: List<String>,
-    widthPx: Int,
-    heightPx: Int,
-    onMissing: () -> Unit,
-) {
-    val rest = urls.drop(1)
-    if (rest.isEmpty()) {
-        if (image.tag != urls) return
-        rememberArt(urls, null)
-        onMissing()
-        return
-    }
-    val found = arrayOfNulls<Boolean>(rest.size)
-    var delivered = false
-    rest.forEachIndexed { index, url ->
-        artProbe.execute {
-            val ok = artExists(url)
-            val winner = synchronized(found) {
-                found[index] = ok
-                if (delivered) return@synchronized null
-                val best = found.indexOfFirst { it == true }
-                val ready = best >= 0 && found.take(best).all { it != null }
-                val choice = when {
-                    ready -> rest[best]
-                    found.all { it == false } -> ""
-                    else -> null
-                }
-                if (choice != null) delivered = true
-                choice
-            } ?: return@execute
-            image.post {
-                if (image.tag != urls) return@post
-                if (winner.isEmpty()) {
-                    rememberArt(urls, null)
-                    onMissing()
-                } else {
-                    rememberArt(urls, winner)
-                    showArt(image, winner, urls, widthPx, heightPx, onFailed = {
-                        rememberArt(urls, null)
-                        onMissing()
-                    })
-                }
+private fun fetchArt(image: ImageView, cache: File, urls: List<String>, widthPx: Int, heightPx: Int) {
+    artProbe.execute {
+        var saved = false
+        for (url in urls) {
+            if (image.tag != cache.path) return@execute
+            if (downloadArt(url, cache)) {
+                saved = true
+                break
+            }
+        }
+        image.post {
+            if (image.tag != cache.path) return@post
+            if (saved) {
+                showArt(image, cache, cache.path, widthPx, heightPx, onFailed = { cache.delete() })
+            } else {
+                cache.parentFile?.mkdirs()
+                artNoneFile(cache).createNewFile()
             }
         }
     }
 }
 
-private fun artExists(url: String): Boolean {
+// A 200 with a tiny body is a placeholder, not this game's art.
+private fun downloadArt(url: String, dest: File): Boolean {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 8000
         readTimeout = 8000
         instanceFollowRedirects = true
-        // A full image is not needed to know the file exists, and those bytes
-        // compete with the chunk copies that already fill the heap.
-        setRequestProperty("Range", "bytes=0-0")
     }
     return try {
-        connection.responseCode in 200..299
+        if (connection.responseCode !in 200..299) return false
+        val type = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        if (type.startsWith("text/")) return false
+        val bytes = connection.inputStream.use { it.readBytes() }
+        if (bytes.size < ART_MIN_BYTES || !isImage(bytes)) return false
+        dest.parentFile?.mkdirs()
+        val tmp = File(dest.parentFile, dest.name + ".part")
+        tmp.writeBytes(bytes)
+        if (dest.exists() && !dest.delete()) tmp.delete()
+        if (!tmp.renameTo(dest)) {
+            tmp.delete()
+            false
+        } else {
+            artNoneFile(dest).delete()
+            true
+        }
     } catch (_: Exception) {
         false
     } finally {
@@ -834,10 +783,18 @@ private fun artExists(url: String): Boolean {
     }
 }
 
+private fun isImage(bytes: ByteArray): Boolean {
+    if (bytes.size < 12) return false
+    if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return true
+    if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) return true
+    val head = String(bytes, 0, 4, Charsets.US_ASCII)
+    return head == "RIFF" || head == "GIF8"
+}
+
 private fun showArt(
     image: ImageView,
-    url: String,
-    token: List<String>,
+    model: Any,
+    token: String,
     widthPx: Int,
     heightPx: Int,
     onFailed: () -> Unit,
@@ -852,7 +809,7 @@ private fun showArt(
     }
     val blank = ColorDrawable(AndroidColor.rgb(42, 42, 42))
     requests
-        .load(url)
+        .load(model)
         .override(widthPx, heightPx)
         .centerCrop()
         .placeholder(blank)
@@ -875,10 +832,7 @@ private fun showArt(
                 target: Target<Drawable>?,
                 dataSource: DataSource,
                 isFirstResource: Boolean
-            ): Boolean {
-                rememberArt(token, url)
-                return false
-            }
+            ): Boolean = false
         })
         .into(image)
 }

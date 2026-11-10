@@ -267,15 +267,18 @@ static void pumpMessages() {
     }
 }
 
-static void pump(int pipe, GetCallbackFn getCallback, FreeCallbackFn freeCallback) {
+static bool pump(int pipe, GetCallbackFn getCallback, FreeCallbackFn freeCallback) {
     // A callback that arrives as fast as it is freed would keep the wait loop from
     // ever noticing that sign-in finished, or that it failed.
     pumpMessages();
+    bool any = false;
     for (int i = 0; i < 32; i++) {
         CallbackMsg callback;
         if (!getCallback(pipe, &callback)) break;
         freeCallback(pipe);
+        any = true;
     }
+    return any;
 }
 
 static void fail(const char* reason) {
@@ -399,6 +402,17 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int) {
         SetEnvironmentVariableA("SteamGameId", gAppId);
     }
     writeAppIdFile();
+    // Install and ticket jobs arrive after logon. Starting the game in that
+    // window makes it see an unfinished update and exit. The next launch then
+    // works, because those jobs finished while the first one was open.
+    logLine("settling");
+    int quiet = 0;
+    for (int i = 0; i < 80 && quiet < 10; i++) {
+        if (pump(pipe, getCallback, freeCallback)) quiet = 0;
+        else quiet++;
+        Sleep(100);
+    }
+    logLine("settled");
     setStatus("launching");
     STARTUPINFOA startup;
     PROCESS_INFORMATION process;
