@@ -45,7 +45,8 @@ object SteamLibrary {
     private const val VKD3D_DXVK = "2.3.1"
     // Shared storage drops chunks when two files are written at once.
     private const val SHARED_WRITERS = 1
-    private const val PRIVATE_WRITERS = 4
+    // A depot of many tiny files spends its time opening and closing them.
+    private const val PRIVATE_WRITERS = 16
     // Default private download. The folder step can raise or lower these.
     // Maximum is 16 and 8: eight cores, and eight connections per Steam server.
     // This phone's Java heap is 512 MB, so the connections stop there.
@@ -293,20 +294,25 @@ object SteamLibrary {
     // Removes the library shortcut and the game folder under the chosen library.
     // The hidden Steam client stays.
     fun uninstallGame(context: Context, game: SteamGame, libraryDir: String): String {
-        val container = findContainer(context) ?: return "${game.name} is not installed."
         val library = File(libraryDir)
-        val shortcuts = container.desktopDir.listFiles().orEmpty().filter { file ->
+        val container = findContainer(context)
+        val shortcuts = container?.desktopDir?.listFiles().orEmpty().filter { file ->
             file.isFile && file.name.endsWith(".desktop") &&
                 Shortcut(container, file).getExtra("steamAppId", "") == game.appId.toString()
         }
-        if (shortcuts.isEmpty()) return "${game.name} is not installed."
         val dirs = LinkedHashSet<File>()
-        for (file in shortcuts) {
-            val dir = installDirectory(library, Shortcut(container, file))
-            if (dir != null) dirs.add(dir)
+        if (container != null) {
+            for (file in shortcuts) {
+                val dir = installDirectory(library, Shortcut(container, file))
+                if (dir != null) dirs.add(dir)
+            }
         }
-        // The shortcut path can miss the folder the downloader created.
-        gameFolder(libraryDir, game.installDir)?.takeIf { it.isDirectory }?.let { dirs.add(it) }
+        // A hand-copied game has the folder and no shortcut yet.
+        gameFolder(libraryDir, game.installDir)?.takeIf { folder ->
+            folder.isDirectory &&
+                folder.parentFile?.absolutePath?.trimEnd('/') == library.absolutePath.trimEnd('/')
+        }?.let { dirs.add(it) }
+        if (shortcuts.isEmpty() && dirs.isEmpty()) return "${game.name} is not installed."
         for (dir in dirs) {
             if (!dir.exists()) continue
             if (!FileUtils.delete(dir)) return "${game.name} could not be removed."

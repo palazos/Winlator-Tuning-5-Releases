@@ -5,8 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import com.winlator.cmod.games.TreeUriResolver
 import com.winlator.cmod.steam.session.SteamSession
 import java.io.File
 
@@ -27,6 +29,12 @@ class SteamDirectoryActivity : ComponentActivity() {
                 if (path != null) {
                     File(path).mkdirs()
                     SteamSession.useFolder(path)
+                } else {
+                    Toast.makeText(
+                        this,
+                        "This folder isn't reachable as a regular path. Pick one on internal storage or an SD card.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
             finish()
@@ -41,11 +49,20 @@ class SteamDirectoryActivity : ComponentActivity() {
         picker.launch(intent)
     }
 
+    // primary: is internal storage. A removable card uses its volume id,
+    // such as "ABCD-1234:Games", which is /storage/ABCD-1234/Games.
     private fun pathOf(uri: Uri): String? {
+        TreeUriResolver.resolveToFile(this, uri)?.let { return it.absolutePath }
         val document = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
-        if (!document.startsWith("primary:")) return null
-        val relative = document.removePrefix("primary:")
-        val root = Environment.getExternalStorageDirectory().absolutePath
-        return if (relative.isEmpty()) root else "$root/$relative"
+        val split = document.split(":", limit = 2)
+        val volume = split[0]
+        val relative = split.getOrElse(1) { "" }
+        val mount = if (volume.equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            File("/storage", volume)
+        }
+        if (!mount.isDirectory) return null
+        return if (relative.isEmpty()) mount.absolutePath else File(mount, relative).absolutePath
     }
 }

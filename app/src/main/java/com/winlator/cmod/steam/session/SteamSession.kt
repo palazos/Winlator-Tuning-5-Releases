@@ -71,6 +71,11 @@ data class SteamGame(
     val baseDepotIds: List<Int> = emptyList(),
     // Uncompressed size of every depot this installer knows, including DLC.
     val depotBytes: Map<Int, Long> = emptyMap(),
+    // Steam's own "anti-cheat disabled" launch entry, when the game publishes one.
+    val unprotectedExe: String = "",
+    val unprotectedArgs: String = "",
+    // The product info names Easy Anti-Cheat and does not publish a way to turn it off.
+    val antiCheatLocked: Boolean = false,
 ) {
     fun chosenBytes(disabled: Set<Int>): Long? {
         val full = installBytes ?: return null
@@ -339,10 +344,17 @@ object SteamSession {
         }
     }
 
-    fun beginInstall() {
+    fun beginInstall(usePublishedWithoutAntiCheat: Boolean = false) {
         val steam = client ?: return
         val dir = libraryDir
         val chosen = games.filter { it.appId in selectedIds && it.appId !in installedIds }
+            .map { game ->
+                if (usePublishedWithoutAntiCheat && game.unprotectedExe.isNotBlank()) {
+                    game.copy(launchExe = game.unprotectedExe, launchArgs = game.unprotectedArgs)
+                } else {
+                    game
+                }
+            }
         if (dir.isNullOrEmpty() || chosen.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
         val dlcOff = disabledDlc
@@ -485,7 +497,12 @@ object SteamSession {
 
     fun beginUninstall(appIds: Set<Int> = selectedIds) {
         val dir = libraryDir ?: return
-        val chosen = games.filter { it.appId in appIds && it.appId in installedIds }
+        val chosen = games.filter { game ->
+            game.appId in appIds && (
+                game.appId in installedIds ||
+                    SteamLibrary.gameFolder(dir, game.installDir)?.isDirectory == true
+                )
+        }
         if (chosen.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
         setPhase(SteamPhase.DOWNLOADING, "Uninstalling…")
@@ -727,7 +744,11 @@ object SteamSession {
                         val type = common["type"].asString().orEmpty()
                         if (!type.equals("Game", ignoreCase = true)) continue
                         val name = common["name"].asString()?.takeIf { it.isNotBlank() } ?: continue
-                        val launch = windowsLaunch(product.keyValues["config"])
+                        val config = product.keyValues["config"]
+                        val launch = windowsLaunch(config)
+                        val withoutAntiCheat = publishedWithoutAntiCheat(config)
+                        val antiCheatLocked = withoutAntiCheat.first.isEmpty() &&
+                            mentionsEasyAntiCheat(product.keyValues)
                         val depots = product.keyValues["depots"]
                         val pins = windowsDepots(depots, appIds)
                         val base = pins.filter { it.dlcAppId == 0 }
@@ -744,6 +765,8 @@ object SteamSession {
                         gamesFound.add(SteamGame(
                             id, name, launch.first, launch.second, installBytes, installDir, iconHash,
                             dlcs, base.map { it.id }, pins.associate { it.id to it.size },
+                            withoutAntiCheat.first, withoutAntiCheat.second,
+                            antiCheatLocked,
                         ))
                     }
                 }
@@ -761,24 +784,64 @@ object SteamSession {
     // Steam's launch entry is the executable and the working directory. The largest
     // exe in the depot can be a server tool, and starting that reports a missing path.
     private fun windowsLaunch(config: KeyValue): Pair<String, String> {
-        var fallbackExe = ""
-        var fallbackArgs = ""
+        val entries = windowsLaunches(config)
+        val preferred = entries.firstOrNull { it.type.isEmpty() || it.type == "default" || it.type == "none" }
+            ?: entries.firstOrNull()
+        return (preferred?.exe ?: "") to (preferred?.args ?: "")
+    }
+
+    // Only an entry Steam itself describes as anti-cheat disabled. Other games
+    // keep the normal launcher.
+    // Product info that names the anti-cheat. A launcher that hides the name,
+    // such as a custom exe with no mention in the app record, is not flagged.
+    private fun mentionsEasyAntiCheat(root: KeyValue): Boolean {
+        val pending = ArrayDeque<KeyValue>()
+        pending.add(root)
+        var seen = 0
+        while (pending.isNotEmpty() && seen < 4000) {
+            val node = pending.removeFirst()
+            seen++
+            val text = (node.name.orEmpty() + " " + node.asString().orEmpty()).lowercase()
+            if (text.contains("easyanticheat") || text.contains("easy anti-cheat") ||
+                text.contains("easy anti cheat") || text.contains("start_protected_game")
+            ) return true
+            pending.addAll(node.children)
+        }
+        return false
+    }
+
+    private fun publishedWithoutAntiCheat(config: KeyValue): Pair<String, String> {
+        val entry = windowsLaunches(config).firstOrNull { launch ->
+            val text = launch.description.lowercase()
+            text.contains("anti-cheat disabled") || text.contains("anticheat disabled")
+        } ?: return "" to ""
+        return entry.exe to entry.args
+    }
+
+    private fun windowsLaunches(config: KeyValue): List<WindowsLaunch> {
+        val found = ArrayList<WindowsLaunch>()
         for (entry in config["launch"].children) {
             val executable = entry["executable"].asString()?.trim().orEmpty()
             if (executable.isEmpty()) continue
             val os = entry["config"]["oslist"].asString()?.lowercase().orEmpty()
             if (os.isNotEmpty() && !os.contains("windows")) continue
             if (!entry["config"]["betakey"].asString().isNullOrBlank()) continue
-            val args = entry["arguments"].asString()?.trim().orEmpty()
-            val type = entry["type"].asString()?.lowercase().orEmpty()
-            if (type.isEmpty() || type == "default" || type == "none") return executable to args
-            if (fallbackExe.isEmpty()) {
-                fallbackExe = executable
-                fallbackArgs = args
-            }
+            found.add(WindowsLaunch(
+                executable,
+                entry["arguments"].asString()?.trim().orEmpty(),
+                entry["description"].asString()?.trim().orEmpty(),
+                entry["type"].asString()?.lowercase().orEmpty(),
+            ))
         }
-        return fallbackExe to fallbackArgs
+        return found
     }
+
+    private data class WindowsLaunch(
+        val exe: String,
+        val args: String,
+        val description: String,
+        val type: String,
+    )
 
     private fun scanCopied(dir: String) {
         val snapshot = games

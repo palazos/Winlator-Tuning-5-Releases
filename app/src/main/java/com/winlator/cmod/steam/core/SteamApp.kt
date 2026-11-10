@@ -11,7 +11,10 @@ class SteamApp : Application() {
     override fun attachBaseContext(base: Context) {
         System.setProperty("kotlinx.coroutines.scheduler.core.pool.size", "8")
         System.setProperty("kotlinx.coroutines.scheduler.max.pool.size", "24")
-        System.setProperty("kotlinx.coroutines.io.parallelism", "24")
+        // File setup for a depot of tiny files runs on the IO pool, and so do
+        // the chunk downloads. 24 left those downloads waiting behind setLength.
+        // The 8 MB inflate windows stay on the default pool, capped above.
+        System.setProperty("kotlinx.coroutines.io.parallelism", "64")
         super.attachBaseContext(base)
     }
 }

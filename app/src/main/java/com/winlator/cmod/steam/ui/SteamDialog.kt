@@ -353,6 +353,10 @@ private fun GamesStep(
     }
     val busy = phase == SteamPhase.DOWNLOADING
     val picking = games.filter { it.appId in selected && it.appId !in installed }
+    var askAntiCheat by remember { mutableStateOf(false) }
+    var warnLockedAntiCheat by remember { mutableStateOf(false) }
+    val withoutAntiCheat = picking.filter { it.unprotectedExe.isNotBlank() }
+    val lockedAntiCheat = picking.filter { it.antiCheatLocked }
     val selectedBytes = picking.sumOf { it.chosenBytes(disabledDlc[it.appId].orEmpty()) ?: 0L }
     val unknownSizes = picking.count { it.installBytes == null }
     val free = freeBytes(libraryDir)
@@ -431,6 +435,8 @@ private fun GamesStep(
                         }
                         if (alreadyInstalled) {
                             Text("Installed", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (alreadyInstalled || copied > 0L) {
                             TextButton(
                                 onClick = { pendingUninstall = game },
                                 enabled = !busy
@@ -472,9 +478,63 @@ private fun GamesStep(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { SteamSession.backToFolder() }, enabled = !busy) { Text("Back") }
             Button(
-                onClick = { SteamSession.beginInstall() },
+                onClick = {
+                    when {
+                        lockedAntiCheat.isNotEmpty() -> warnLockedAntiCheat = true
+                        withoutAntiCheat.isNotEmpty() -> askAntiCheat = true
+                        else -> SteamSession.beginInstall()
+                    }
+                },
                 enabled = !busy && selectedNew
             ) { Text("Next") }
+        }
+        if (warnLockedAntiCheat) {
+            val names = lockedAntiCheat.joinToString(", ") { it.name }
+            val detail = if (lockedAntiCheat.size == 1) {
+                "$names uses Easy Anti-Cheat and does not publish a way to turn it off. The game may start, and a server can remove you from a match."
+            } else {
+                "$names use Easy Anti-Cheat and do not publish a way to turn it off. The games may start, and a server can remove you from a match."
+            }
+            AlertDialog(
+                onDismissRequest = { warnLockedAntiCheat = false },
+                title = { Text("Easy Anti-Cheat") },
+                text = { Text(detail) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        warnLockedAntiCheat = false
+                        if (withoutAntiCheat.isNotEmpty()) askAntiCheat = true
+                        else SteamSession.beginInstall()
+                    }) { Text("Install anyway") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { warnLockedAntiCheat = false }) { Text("Go back") }
+                },
+            )
+        }
+        if (askAntiCheat) {
+            val names = withoutAntiCheat.joinToString(", ") { it.name }
+            val detail = if (withoutAntiCheat.size == 1) {
+                "$names publishes a start without Easy Anti-Cheat. The game can start. Protected matches will not be available."
+            } else {
+                "$names publish a start without Easy Anti-Cheat. Those games can start. Protected matches will not be available."
+            }
+            AlertDialog(
+                onDismissRequest = { askAntiCheat = false },
+                title = { Text("Easy Anti-Cheat") },
+                text = { Text(detail) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        askAntiCheat = false
+                        SteamSession.beginInstall(usePublishedWithoutAntiCheat = false)
+                    }) { Text("Keep Easy Anti-Cheat") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        askAntiCheat = false
+                        SteamSession.beginInstall(usePublishedWithoutAntiCheat = true)
+                    }) { Text("Start without it") }
+                },
+            )
         }
     }
 }
