@@ -2406,6 +2406,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             swEnableTimeout.setChecked(timeoutEnabled);
         if (swEnableHaptics != null)
             swEnableHaptics.setChecked(hapticsEnabled);
+        inputControlsView.setTouchscreenHapticsEnabled(hapticsEnabled);
 
         final float initialOpacity = controlsOpacity;
         if (sbControlsOpacity != null) {
@@ -2424,6 +2425,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
             boolean isTimeoutEnabled = swEnableTimeout != null && swEnableTimeout.isChecked();
             boolean isHapticsEnabled = swEnableHaptics != null && swEnableHaptics.isChecked();
+            inputControlsView.setTouchscreenHapticsEnabled(isHapticsEnabled);
 
             int position = spInputControlsProfile.getSelectedItemPosition();
             ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles();
@@ -2563,6 +2565,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             editor.putBoolean("touchscreen_timeout_enabled", isTimeoutEnabled);
             editor.putBoolean("touchscreen_haptics_enabled", isHapticsEnabled);
             editor.apply();
+            inputControlsView.setTouchscreenHapticsEnabled(isHapticsEnabled);
 
             if (isTimeoutEnabled) {
                 startTouchscreenTimeout();
@@ -2591,6 +2594,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         boolean isTimeoutEnabled = preferences.getBoolean("touchscreen_timeout_enabled", false);
         boolean isHapticsEnabled = preferences.getBoolean("touchscreen_haptics_enabled", false);
+        inputControlsView.setTouchscreenHapticsEnabled(isHapticsEnabled);
 
         SharedPreferences.Editor editor = preferences.edit();
         editor.putBoolean("touchscreen_timeout_enabled", isTimeoutEnabled);

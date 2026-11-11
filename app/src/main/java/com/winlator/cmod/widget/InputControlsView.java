@@ -71,6 +71,7 @@ public class InputControlsView extends View {
     private Timer mouseMoveTimer;
     private final PointF mouseMoveOffset = new PointF();
     private boolean showTouchscreenControls = true;
+    private boolean touchscreenHapticsEnabled = false;
     private int activeTouchPointerCount = 0;
 
     private Handler timeoutHandler; // Reference to the activity's timeout handler
@@ -362,6 +363,10 @@ public class InputControlsView extends View {
         return showTouchscreenControls;
     }
 
+    public void setTouchscreenHapticsEnabled(boolean enabled) {
+        touchscreenHapticsEnabled = enabled;
+    }
+
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
         this.showTouchscreenControls = showTouchscreenControls;
     }
@@ -582,7 +587,7 @@ public class InputControlsView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
 
-        boolean hapticsEnabled = preferences.getBoolean("touchscreen_haptics_enabled", true);
+        boolean hapticsEnabled = touchscreenHapticsEnabled;
 
         // Do not let the auto-hide runnable hide controls while a finger is still down.
         // This fixes controls disappearing under load or while holding a stick/button.
