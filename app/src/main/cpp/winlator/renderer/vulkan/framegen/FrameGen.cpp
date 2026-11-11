@@ -1619,7 +1619,7 @@ bool FrameGenState::presentCompose(VulkanRendererContext* c, VkDescriptorSet ds,
                         fb.curUpload, withCursorUpload && fb.hasCurUpload,
                         fb.ox, fb.oy, fb.sx, fb.sy, fb.cw, fb.ch,
                         fb.ptrX, fb.ptrY, fb.curHotX, fb.curHotY, fb.curW, fb.curH, fb.curVis,
-                        VkRect2D{{0, 0}, c->swapchainExt}, &pass);
+                        VkRect2D{{0, 0}, c->swapchainExt}, 0, false, &pass);
     } catch (const std::exception& e) {
         FG_LOGE("compose record failed: %s", e.what());
         return fail();
@@ -1903,7 +1903,7 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
                     c->framePostUpload, VK_NULL_HANDLE, false,
                     fb.ox, fb.oy, fb.sx, fb.sy, fb.cw, fb.ch,
                     fb.ptrX, fb.ptrY, fb.curHotX, fb.curHotY, fb.curW, fb.curH, false,
-                    fb.scissor, &scenePassInfo);
+                    fb.scissor, 0, false, &scenePassInfo);
 
     VkSubmitInfo bsi{};
     bsi.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -2297,14 +2297,14 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
 // Hooks
 // ---------------------------------------------------------------------------
 
-static FrameGenState* stateOf(VulkanRendererContext* c) { return c->frameGen.load(); }
+static FrameGenState* stateOf(VulkanRendererContext* c) { return c->tuningFrameGen.load(); }
 
 static FrameGenState* ensureState(VulkanRendererContext* c) {
-    FrameGenState* st = c->frameGen.load();
+    FrameGenState* st = c->tuningFrameGen.load();
     if (st) return st;
     auto* fresh = new FrameGenState();
     FrameGenState* expected = nullptr;
-    if (c->frameGen.compare_exchange_strong(expected, fresh)) return fresh;
+    if (c->tuningFrameGen.compare_exchange_strong(expected, fresh)) return fresh;
     delete fresh;
     return expected;
 }
@@ -2379,7 +2379,7 @@ bool VulkanRendererFrameGenSourceUncapped() {
 }
 
 void VulkanRendererFrameGenDestroy(VulkanRendererContext* c) {
-    FrameGenState* st = c->frameGen.exchange(nullptr);
+    FrameGenState* st = c->tuningFrameGen.exchange(nullptr);
     if (!st) return;
     st->enabled.store(false);
     st->forcedFifo = false;  // the swapchain is going away with the context

@@ -166,6 +166,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     env->DeleteLocalRef(inputDeviceManagerObj);
     
     effectComposer.init();
+
     if (xserver.isDisplayX() && windowManager.getRootWindow()->drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
         effectComposer.setColorSwapEnabled(true);
     
@@ -183,9 +184,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     if (xserver.isDisplayX()) {
         displayX.setPerformanceMode(env->GetBooleanField(context, cache.performanceMode));
         displayX.setPresentRR(env->GetBooleanField(context, cache.presentRR));
-        displayX.setBackPressure(env->GetBooleanField(context, cache.backPressure));
-        displayX.setPrecisePresentation(env->GetBooleanField(context, cache.precisePresentation));
-    } else {
+    }
+    else {
         renderer.setTextureFilter(env->GetIntField(context, cache.textureFilter));
     }
     
@@ -249,9 +249,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
         parent->children.push_back(window.get());
     }
     
-    if (xserver.isDisplayX()) {
-        displayX.queueEvent([ptr = window.get()] { displayX.createWindowControl(ptr); });
-    }
+    if (xserver.isDisplayX())
+        displayX.createWindowControl(window.get());
     
     windowManager.addWindow(window->id, std::move(window));
 }
@@ -262,9 +261,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject t
     if (!window) return;
     
     window->mapped = true;
+    window->enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
     
     if (xserver.isDisplayX()) {
-        displayX.queueEvent([window] { displayX.mapWindow(window); });
+        displayX.queueWindowEvent([window] { displayX.mapWindow(window); });
     }    
     else { 
         renderer.queueEvent([]{ renderer.updateScene(); });
@@ -280,7 +280,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject
     window->mapped = false;
     
     if (xserver.isDisplayX()) {
-        displayX.queueEvent([window] { displayX.unmapWindow(window); });
+        displayX.queueWindowEvent([window] { displayX.unmapWindow(window); });
     } else {   
         renderer.queueEvent([]{ renderer.updateScene(); });
         renderer.requestRenderer();
@@ -293,13 +293,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobje
     if (!window) return;
     
     if (xserver.isDisplayX()) {
-        displayX.queueEvent([window] { 
-            if (window->inputOutput && window->drawable->composerTexture != nullptr)
-                effectComposer.destroyComposerTexture(window->drawable.get());
-                
-            displayX.destroyWindowControl(window);
-            windowManager.deleteWindow(window); 
-        });
+        displayX.queueWindowEvent([id] { displayX.destroyWindow(id); });
     }    
     else {
         renderer.queueEvent([window] { 
@@ -354,15 +348,25 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
                 
             jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
             jint id = env->GetIntField(pointWindowObj, cache.windowID);
+
             auto pointWindow = windowManager.getWindow(id);
-            if (pointWindow && pointWindow->cursor == cursor) pointWindow->cursor = nullptr;     
+            if (pointWindow && pointWindow->cursor == cursor)
+                pointWindow->cursor = nullptr;
                 
             cursorManager.removeCursor(env, cursor);
         });
     }
     else {
-        displayX.queueEvent([cursor] {
+        displayX.queueCursorEvent([cursor] {
             JNIEnv *env = cache.getEnv();
+
+            jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
+            jint id = env->GetIntField(pointWindowObj, cache.windowID);
+
+            auto pointWindow = windowManager.getWindow(id);
+            if (pointWindow && pointWindow->cursor == cursor)
+                pointWindow->cursor = nullptr;
+
             displayX.updateCursor(nullptr);
             cursorManager.removeCursor(env, cursor);
         });
@@ -385,11 +389,11 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
     if (!xserver.isDisplayX())    
         renderer.requestRenderer();
     else
-        displayX.queueEvent([window] { displayX.updateCursor(window->cursor); });
+        displayX.queueCursorEvent([window] { displayX.updateCursor(window->cursor); });
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativePointerMove(JNIEnv *env, jobject thiz, jint posX, jint posY) {
+Java_com_winlator_cmod_widget_XServerView_nativePointerMove(jint posX, jint posY) {
     cursorManager.pointer.posX = posX;
     cursorManager.pointer.posY = posY;
     
@@ -414,7 +418,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, 
         renderer.requestRenderer();
     }
     else {
-        displayX.queueEvent([window] { displayX.changeZOrder(window);});
+        displayX.queueWindowEvent([window] { displayX.changeZOrder(window);});
     }
 }
 
@@ -443,7 +447,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
     }
     
     if (xserver.isDisplayX()) {
-        displayX.queueEvent([window, resized] { displayX.changeGeometry(window, resized); });
+        displayX.queueWindowEvent([window, resized] { displayX.changeGeometry(window, resized); });
     } else {
         if (resized) {
             renderer.queueEvent([]{ renderer.updateScene(); });
@@ -456,7 +460,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(JNIEnv *env, jobject thiz, jint id) {
+Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -482,7 +486,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobj
     windowManager.reparentWindow(window, parent);
     
     if (xserver.isDisplayX()) {
-        displayX.queueEvent([window, parent] {  displayX.reparentWindow(window, parent); });
+        displayX.queueWindowEvent([window, parent] {  displayX.reparentWindow(window, parent); });
     }    
     else {
         renderer.queueEvent([window]{ renderer.updateWindowPosition(window); });
@@ -496,10 +500,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jobject thiz) {
     renderer.toggleFullscreen = true;
     
-    if (!xserver.isDisplayX())
-        renderer.requestRenderer();
+    if (xserver.isDisplayX())
+        displayX.queueWindowEvent([] { displayX.toggleFullscreen(); });
     else
-        displayX.queueEvent([] { displayX.toggleFullscreen(); });
+        renderer.requestRenderer();
+
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -507,10 +512,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCursorVisible(JNIEnv *env, jo
     renderer.cursorVisible = visible;
     displayX.cursorVisible = visible;
     
-    if (!xserver.isDisplayX())
-        renderer.requestRenderer();
+    if (xserver.isDisplayX())
+        displayX.queueCursorEvent([] { displayX.showCursor(); });
     else
-        displayX.queueEvent([] { displayX.showCursor(); });
+        renderer.requestRenderer();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -549,6 +554,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, 
     std::string str(chars);
     env->ReleaseStringUTFChars(className, chars);
     window->className = str;
+    window->enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
+    if (xserver.isDisplayX() && window->mapped && window->drawable)
+        displayX.requestWindowUpdate(window);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -578,26 +586,26 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeSurface(JNIEnv *env, jobje
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativePause(JNIEnv *env, jobject thiz) {
-    if (!xserver.isDisplayX())
-        renderer.pause();
+    if (xserver.isDisplayX())
+        displayX.pause();
     else
-        displayX.pause();     
+        renderer.pause();
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz) {
-    if (!xserver.isDisplayX())
-        renderer.resume();
+    if (xserver.isDisplayX())
+        displayX.resume();
     else
-        displayX.resume();       
+        renderer.resume();
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) {
-    if (!xserver.isDisplayX())
-        renderer.stop();
-    else    
+    if (xserver.isDisplayX())
         displayX.stop();
+    else
+        renderer.stop();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -624,7 +632,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(JNIEnv *env, jclass obj, jint windowId, jint drawableId) {
+Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowId, jint drawableId) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     
@@ -656,7 +664,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *e
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(JNIEnv *env, jclass obj, jint srcDrawableId, jint dstDrawableId, jshort dstX, jshort dstY) {
+Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDrawableId, jint dstDrawableId, jshort dstX, jshort dstY) {
     auto srcWindow = windowManager.getWindow(srcDrawableId);
     if (!srcWindow) return;
     
@@ -685,14 +693,25 @@ Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(JNIEnv *env, j
         }    
         
         if (xserver.isDisplayX()) {
-            if (positionChanged) displayX.queueEvent([sibling] { displayX.changeGeometry(sibling, false); });
-            if (zOrderChanged) displayX.queueEvent([sibling] { displayX.changeZOrder(sibling); });
+            if (positionChanged) displayX.queueWindowEvent([sibling] { displayX.changeGeometry(sibling, false); });
+            if (zOrderChanged) displayX.queueWindowEvent([sibling] { displayX.changeZOrder(sibling); });
         }     
         else {
             if (positionChanged || zOrderChanged)  {
                 renderer.queueEvent([sibling]{ renderer.updateWindowPosition(sibling); });
-                renderer.queueEvent([sibling]{ renderer.updateScene(); });
+                renderer.queueEvent([]{ renderer.updateScene(); });
             }    
         }
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_XServerView_registerNatives(JNIEnv* env, jclass type) {
+    const JNINativeMethod methods[] = {
+        {"nativePointerMove", "(II)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_nativePointerMove)},
+        {"nativeUpdateWindowContent", "(I)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent)},
+        {"nativeUpdateDirectContent", "(II)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent)},
+        {"criticalCompositeRedirect", "(IISS)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect)},
+    };
+    env->RegisterNatives(type, methods, sizeof(methods) / sizeof(methods[0]));
 }

@@ -40,31 +40,6 @@
                 android:layout_marginTop="5dp"
                 android:inputType="textCapSentences" />
 
-            <LinearLayout
-                android:id="@+id/LLSteamProton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="Proton"
-                    android:textColor="@color/ui_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Spinner
-                    android:id="@+id/SSteamProton"
-                    style="@style/ComboBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="5dp"
-                    android:spinnerMode="dialog" />
-            </LinearLayout>
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

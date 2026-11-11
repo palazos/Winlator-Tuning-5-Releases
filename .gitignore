@@ -22,3 +22,6 @@ app/src/main/assets/proton-*.tar.zst*
 # VPN broker secrets (kept out of the repo)
 app/src/main/assets/vpn/vpn_broker.properties
 app/src/main/assets/vpn/vpn_broker_ca.crt
+
+**/target/
+.kotlin/
