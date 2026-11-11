@@ -189,6 +189,36 @@ static int loadConfig(const char* path) {
     return gAccount[0] && gToken[0] && gClient[0] && gCommand[0];
 }
 
+// The token is only needed to sign in. Drop that line before steamclient loads.
+static void dropTokenLine(const char* path) {
+    FILE* in = fopen(path, "rb");
+    if (!in) return;
+    char kept[65536];
+    size_t used = 0;
+    char line[9000];
+    int skipping = 0;
+    while (fgets(line, sizeof(line), in)) {
+        size_t n = strlen(line);
+        int complete = n > 0 && line[n - 1] == '\n';
+        if (!skipping && strncmp(line, "token=", 6) == 0) {
+            skipping = !complete;
+            continue;
+        }
+        if (skipping) {
+            skipping = !complete;
+            continue;
+        }
+        if (used + n >= sizeof(kept)) break;
+        memcpy(kept + used, line, n);
+        used += n;
+    }
+    fclose(in);
+    FILE* out = fopen(path, "wb");
+    if (!out) return;
+    if (used > 0) fwrite(kept, 1, used, out);
+    fclose(out);
+}
+
 // The login method is not exported. steamclient's own call site for SetLoginToken
 // loads a vtable slot and calls it. That slot moves when the client build changes,
 // so it is read from the loaded library instead of being hardcoded.
@@ -289,7 +319,7 @@ static void fail(const char* reason) {
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int) {
     char configPath[MAX_PATH];
-    strncpy(configPath, commandLine && commandLine[0] ? commandLine : "C:\\steam-host.txt", sizeof(configPath) - 1);
+    strncpy(configPath, commandLine && commandLine[0] ? commandLine : "C:\\shost.dat", sizeof(configPath) - 1);
     configPath[sizeof(configPath) - 1] = 0;
     trim(configPath);
     if (configPath[0] == '"') {
@@ -306,6 +336,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int) {
         fail("The launch file is missing an account, token, client path, or game.");
         return 1;
     }
+    dropTokenLine(configPath);
     logLine(gAccount);
     logLine(gAppId);
     writeInstallRecord();
@@ -377,6 +408,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int) {
     // The first argument is the refresh token. Passing the account there makes
     // Steam try an empty JWT and reject the password.
     setToken(clientUser, gToken, gAccount);
+    SecureZeroMemory(gToken, sizeof(gToken));
     uint32_t idLo = 0;
     uint32_t idHi = 0;
     splitSteamId(&idLo, &idHi);

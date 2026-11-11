@@ -59,11 +59,12 @@ object SteamClientLaunch {
         // Without it GetAppID is 0 and the game reports that Steam is not running.
         writeAppId(startCommand, id)
         val gameDir = windowsGameDir(letter, library, startCommand)
+        File(drive, "steam-host.txt").delete()
         FileUtils.writeString(
-            File(drive, "steam-host.txt"),
+            File(drive, "shost.dat"),
             launchFile(context, clientLetter, letter, id, startCommand, files, gameDir),
         )
-        return "C:\\steamhost.exe C:\\steam-host.txt"
+        return "C:\\steamhost.exe C:\\shost.dat"
     }
 
     // A shortcut made before the launch entry was stored may point at a server
