@@ -68,6 +68,13 @@ target_link_libraries(fakeinput
         dl
 )
 
+# Preloaded into the guest only. Raises socket buffers so a send on the
+# frame thread can return before the radio drains.
+add_library(guestnet SHARED
+        winlator/guestnet.c
+)
+target_link_libraries(guestnet dl)
+
 # Keep the Pypetto DisplayX/EGL target above untouched.  The optional Vulkan
 # renderer is a separate JNI library so selecting it cannot change the native
 # presentation path used by DisplayX or EGL.

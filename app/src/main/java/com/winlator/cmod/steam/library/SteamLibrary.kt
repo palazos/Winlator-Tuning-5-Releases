@@ -67,6 +67,23 @@ object SteamLibrary {
 
     fun privateLibrary(context: Context): File = File(context.filesDir, "steam-library")
 
+    // The client and its package cache stay off the folder the user picked for games.
+    // Shared storage makes Steam's own files slow to open.
+    fun steamHome(context: Context): File = File(context.filesDir, "steam-home")
+
+    fun prepareClient(context: Context): File {
+        val client = File(steamHome(context), ".steam/client")
+        client.mkdirs()
+        return client
+    }
+
+    fun attachClientDrive(context: Context, container: Container) {
+        val saved = SteamStore.containerId(context)
+        val owns = container.id == saved || (saved < 0 && container.name == CONTAINER_NAME)
+        if (!owns) return
+        mountDrive(container, steamHome(context))
+    }
+
     fun isPrivateLibrary(context: Context, library: String): Boolean {
         return library.trimEnd('/') == privateLibrary(context).absolutePath.trimEnd('/')
     }
@@ -106,15 +123,18 @@ object SteamLibrary {
             val container = ensureContainer(context) ?: return null
             if (!alignProton(context, container, onStatus)) return null
             applyDeviceProfile(context, container)
-            if (!libraryDir.isNullOrBlank()) mountLibrary(container, File(libraryDir))
+            attachClientDrive(context, container)
+            prepareClient(context)
+            if (!libraryDir.isNullOrBlank()) mountDrive(container, File(libraryDir))
             removeSetupShortcut(container)
             return container
         }
     }
 
-    // The client bootstrap lives in the games folder, not as a library shortcut.
-    fun placeSteamClient(libraryDir: String, onStatus: (String) -> Unit): Boolean {
-        val dest = File(libraryDir, ".steam/SteamSetup.exe")
+    // The installer stub stays next to the private client, not as a library shortcut.
+    fun placeSteamClient(context: Context, onStatus: (String) -> Unit): Boolean {
+        prepareClient(context)
+        val dest = File(steamHome(context), ".steam/SteamSetup.exe")
         if (dest.isFile && dest.length() > 100_000) return true
         onStatus("Saving the Steam client…")
         val saved = downloadSteamSetup(dest)
@@ -227,13 +247,13 @@ object SteamLibrary {
 
     // A cancelled install must not stay visible as a partial copy. The folder is
     // only removed when it is the game directory directly under the library.
-    fun discardCancelledDownload(libraryDir: String, game: SteamGame) {
+    fun discardCancelledDownload(context: Context, libraryDir: String, game: SteamGame) {
         val library = File(libraryDir)
         val folder = gameFolder(libraryDir, game.installDir)
         if (folder != null && folder.parentFile?.absolutePath?.trimEnd('/') == library.absolutePath.trimEnd('/')) {
             if (folder.exists()) FileUtils.delete(folder)
         }
-        File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf").delete()
+        File(prepareClient(context), "steamapps/appmanifest_${game.appId}.acf").delete()
         val staging = File(library, ".DepotDownloader")
         val token = game.appId.toString()
         val mention = Regex("(^|[^0-9])$token([^0-9]|$)")
@@ -291,6 +311,23 @@ object SteamLibrary {
         return ids
     }
 
+    // The shortcut records the game folder. Its parent is the library that holds it.
+    fun installedLibraries(context: Context): Map<Int, String> {
+        val container = findContainer(context) ?: return emptyMap()
+        val found = HashMap<Int, String>()
+        for (file in container.desktopDir.listFiles().orEmpty()) {
+            if (!file.isFile || !file.name.endsWith(".desktop")) continue
+            val shortcut = Shortcut(container, file)
+            val id = shortcut.getExtra("steamAppId", "").toIntOrNull() ?: continue
+            if (id <= 0) continue
+            val work = shortcut.getExtra("steamWorkDir", "").trim().replace("\"", "")
+            if (work.isEmpty()) continue
+            val library = File(work).parentFile?.absolutePath?.trimEnd('/')
+            if (!library.isNullOrEmpty()) found[id] = library
+        }
+        return found
+    }
+
     // Removes the library shortcut and the game folder under the chosen library.
     // The hidden Steam client stays.
     fun uninstallGame(context: Context, game: SteamGame, libraryDir: String): String {
@@ -323,8 +360,9 @@ object SteamLibrary {
             File("$base.lnk").delete()
             File("$base.bat").delete()
         }
-        File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf").delete()
-        File(library, ".steam/client/steamapps/workshop/appworkshop_${game.appId}.acf").delete()
+        val client = prepareClient(context)
+        File(client, "steamapps/appmanifest_${game.appId}.acf").delete()
+        File(client, "steamapps/workshop/appworkshop_${game.appId}.acf").delete()
         return "${game.name} was uninstalled."
     }
 
@@ -332,6 +370,7 @@ object SteamLibrary {
         val root = File(libraryDir)
         val located = locateGame(root, game.launchExe)
             ?: return "${game.name} downloaded to $libraryDir. No executable was found for a shortcut."
+        SteamPatches.apply(libraryDir, game.appId)
         val container = prepareContainer(context, libraryDir) { }
             ?: return "${game.name} downloaded, but the container could not be created."
         writeShortcut(context, container, game, located)
@@ -398,8 +437,9 @@ object SteamLibrary {
         return created[0]
     }
 
-    private fun mountLibrary(container: Container, libraryDir: File) {
-        val path = libraryDir.absolutePath
+    fun mountDrive(container: Container, directory: File) {
+        directory.mkdirs()
+        val path = directory.absolutePath
         val drives = container.drives
         if (drives.contains(path)) return
         val used = Regex("[A-Z]:").findAll(drives).map { it.value[0] }.toSet()

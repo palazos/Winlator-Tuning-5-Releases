@@ -67,6 +67,7 @@ import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.contents.AdrenotoolsManager;
 import com.winlator.cmod.core.AppUtils;
+import com.winlator.cmod.core.SessionWifi;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
@@ -467,10 +468,23 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 ? shortcut.getExtra("syncCpuTopology", container.isSyncCpuTopology() ? "1" : "").equals("1")
                 : container.isSyncCpuTopology();
 
+        // Without an explicit topology this Proton reports 0 processors. Quantum
+        // then runs its memory check on the present thread long enough for the
+        // match server to drop the session.
         wineCpuTopologyValue = "";
-        if (syncCpuTopology && affinityCpuList != null && !affinityCpuList.isEmpty()) {
-            int coreCount = affinityCpuList.split(",").length;
-            wineCpuTopologyValue = coreCount + ":" + affinityCpuList;
+        String topologyList = affinityCpuList;
+        if (!syncCpuTopology || topologyList == null || topologyList.isEmpty()) {
+            int processors = Runtime.getRuntime().availableProcessors();
+            StringBuilder all = new StringBuilder();
+            for (int i = 0; i < processors; i++) {
+                if (i > 0) all.append(',');
+                all.append(i);
+            }
+            topologyList = all.toString();
+        }
+        if (!topologyList.isEmpty()) {
+            int coreCount = topologyList.split(",").length;
+            wineCpuTopologyValue = coreCount + ":" + topologyList;
         }
 
         String wmClass = shortcut != null ? shortcut.getExtra("wmClass", "") : "";
@@ -963,6 +977,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     private void exit() {
         if (!exiting.compareAndSet(false, true)) return;
+        SessionWifi.release();
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
         boolean removeLoadingBar = PreferenceManager.getDefaultSharedPreferences(this)
                 .getBoolean("remove_loading_bar_when_booting_games", false);
@@ -1028,6 +1043,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
         if (taskManagerSidebar != null) taskManagerSidebar.stop();
         if (roomsSidebar != null) roomsSidebar.stop();
+        SessionWifi.release();
         super.onDestroy();
     }
 
@@ -1276,6 +1292,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         winHandler.preAssignConnectedControllers();
 
         environment.startEnvironmentComponents();
+        SessionWifi.hold(this);
 
         winHandler.start();
 

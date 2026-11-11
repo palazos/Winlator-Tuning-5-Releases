@@ -143,6 +143,9 @@ object SteamSession {
         private set
     @Volatile var installedIds: Set<Int> = emptySet()
         private set
+    // Library path for each installed game. The list shows Private or this path.
+    @Volatile var installedLibraries: Map<Int, String> = emptyMap()
+        private set
     // Bytes already in <library>/<installDir> for each app. The list uses this
     // against the published depot size. The download still checks each file.
     @Volatile var copiedBytes: Map<Int, Long> = emptyMap()
@@ -303,6 +306,7 @@ object SteamSession {
     fun refreshInstalled() {
         if (!::appContext.isInitialized) return
         installedIds = SteamLibrary.installedAppIds(appContext)
+        installedLibraries = SteamLibrary.installedLibraries(appContext)
         selectedIds = selectedIds - installedIds
         changed()
     }
@@ -331,6 +335,7 @@ object SteamSession {
         wizard = SteamWizard.FOLDER
         selectedIds = emptySet()
         installedIds = emptySet()
+        installedLibraries = emptyMap()
         copiedBytes = emptyMap()
         user?.logOff()
         setPhase(SteamPhase.CONNECTING, "Signing out…")
@@ -378,7 +383,7 @@ object SteamSession {
                     setPhase(SteamPhase.LIBRARY, "The Steam container could not be created.")
                     return@execute
                 }
-                if (!SteamLibrary.placeSteamClient(dir) { note ->
+                if (!SteamLibrary.placeSteamClient(appContext) { note ->
                         status = note
                         changed()
                     }) {
@@ -442,7 +447,7 @@ object SteamSession {
                     changed()
                     SteamEntry.refreshLibrary()
                 }
-                installedIds = SteamLibrary.installedAppIds(appContext)
+                refreshInstalled()
                 // The install record asks Steam over the network. The screen is
                 // already done, so that round trip does not hold the button.
                 setPhase(SteamPhase.LIBRARY, "Finished. The selected games are in the library.")
@@ -473,7 +478,7 @@ object SteamSession {
                 changed()
             }
             if (rememberInstalled) {
-                for (game in chosen) writeLaunchRecord(game, dir, dlcOff[game.appId].orEmpty())
+                for (game in chosen) writeLaunchRecord(game, dlcOff[game.appId].orEmpty())
             }
         }
     }
@@ -482,7 +487,7 @@ object SteamSession {
         val measured = HashMap(copiedBytes)
         for (game in games) {
             if (game.appId in finished) continue
-            SteamLibrary.discardCancelledDownload(dir, game)
+            SteamLibrary.discardCancelledDownload(appContext, dir, game)
             measured.remove(game.appId)
         }
         copiedBytes = measured
@@ -514,7 +519,7 @@ object SteamSession {
                     changed()
                     notes.add(SteamLibrary.uninstallGame(appContext, game, dir))
                 }
-                installedIds = SteamLibrary.installedAppIds(appContext)
+                refreshInstalled()
                 selectedIds = selectedIds - chosen.map { it.appId }.toSet()
                 copiedBytes = SteamLibrary.copiedBytes(dir, games)
                 setPhase(SteamPhase.LIBRARY, notes.joinToString(" "))
@@ -605,7 +610,7 @@ object SteamSession {
             val cancelled = cancelRequested.get()
             releaseDownload(downloader) {
                 if (!cancelled || downloadGeneration.get() != generation) return@releaseDownload
-                SteamLibrary.discardCancelledDownload(dir, game)
+                SteamLibrary.discardCancelledDownload(appContext, dir, game)
                 val measured = HashMap(copiedBytes)
                 measured.remove(game.appId)
                 copiedBytes = measured
@@ -854,9 +859,9 @@ object SteamSession {
 
     // The game reads this record as its installed build. Writing it here keeps a
     // copied folder from being downloaded again the next time the game starts.
-    private fun writeLaunchRecord(game: SteamGame, library: String, disabled: Set<Int>) {
+    private fun writeLaunchRecord(game: SteamGame, disabled: Set<Int>) {
         val steamApps = apps ?: return
-        val record = File(library, ".steam/client/steamapps/appmanifest_${game.appId}.acf")
+        val record = File(SteamLibrary.prepareClient(appContext), "steamapps/appmanifest_${game.appId}.acf")
         try {
             SteamGameUpdate.writeLaunchRecord(
                 steamApps, game.appId, record, SteamStore.steamId(appContext), ownedAppIds, disabled,

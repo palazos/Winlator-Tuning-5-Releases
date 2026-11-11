@@ -477,6 +477,21 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             execEnvVars.putAll(this.envVars);
         }
 
+        // After the container env, so a saved LD_PRELOAD cannot drop the buffers.
+        File guestNetSrc = new File(nativeLibDir, "libguestnet.so");
+        File guestNetDest = new File(imageFs.getLibDir(), "libguestnet.so");
+        if (guestNetSrc.isFile()) {
+            FileUtils.copy(guestNetSrc, guestNetDest);
+        }
+        if (guestNetDest.isFile()) {
+            String preload = execEnvVars.get("LD_PRELOAD");
+            if (preload == null || preload.isEmpty()) {
+                execEnvVars.put("LD_PRELOAD", guestNetDest.getAbsolutePath());
+            } else if (!preload.contains("libguestnet.so")) {
+                execEnvVars.put("LD_PRELOAD", preload + ":" + guestNetDest.getAbsolutePath());
+            }
+        }
+
         boolean useDisplayX = shortcut != null
                 ? shortcut.getUseDisplayX()
                 : container != null && container.getUseDisplayX();

@@ -122,6 +122,7 @@ private fun SteamScreen(onClose: () -> Unit) {
     val wizard = SteamSession.wizard
     val selectedIds = SteamSession.selectedIds
     val installedIds = SteamSession.installedIds
+    val installedLibraries = SteamSession.installedLibraries
     val copiedBytes = SteamSession.copiedBytes
     val disabledDlc = SteamSession.disabledDlc
     val installProgress = SteamSession.installProgress
@@ -154,7 +155,7 @@ private fun SteamScreen(onClose: () -> Unit) {
                 SteamPhase.GUARD -> Guard()
                 SteamPhase.LIBRARY, SteamPhase.DOWNLOADING -> Wizard(
                     libraryDir, games, account, phase, wizard, selectedIds, installedIds,
-                    copiedBytes, disabledDlc, installProgress, installingAppId
+                    installedLibraries, copiedBytes, disabledDlc, installProgress, installingAppId
                 )
                 SteamPhase.FAILED -> {
                     Text("Open Steam again to retry.")
@@ -215,6 +216,7 @@ private fun Wizard(
     wizard: SteamWizard,
     selectedIds: Set<Int>,
     installedIds: Set<Int>,
+    installedLibraries: Map<Int, String>,
     copiedBytes: Map<Int, Long>,
     disabledDlc: Map<Int, Set<Int>>,
     installProgress: InstallProgress?,
@@ -223,7 +225,7 @@ private fun Wizard(
     when (wizard) {
         SteamWizard.FOLDER -> FolderStep(libraryDir, account)
         SteamWizard.GAMES -> GamesStep(
-            libraryDir, games, selectedIds, installedIds, copiedBytes, disabledDlc, phase,
+            libraryDir, games, selectedIds, installedIds, installedLibraries, copiedBytes, disabledDlc, phase,
         )
         SteamWizard.INSTALL -> InstallStep(phase, installProgress, games, installingAppId)
     }
@@ -244,7 +246,7 @@ private fun FolderStep(libraryDir: String?, account: String?) {
             TextButton(onClick = { SteamSession.signOut() }) { Text("Sign out") }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Choose where the games and the Steam client are stored.")
+        Text("Choose where the games are stored. The Steam client stays in the private folder.")
         Spacer(Modifier.height(8.dp))
         FolderChoice(
             selected = !privateFolder,
@@ -338,6 +340,7 @@ private fun GamesStep(
     games: List<com.winlator.cmod.steam.session.SteamGame>,
     selected: Set<Int>,
     installed: Set<Int>,
+    installedLibraries: Map<Int, String>,
     copiedBytes: Map<Int, Long>,
     disabledDlc: Map<Int, Set<Int>>,
     phase: SteamPhase
@@ -403,12 +406,21 @@ private fun GamesStep(
                             onCheckedChange = { if (!alreadyInstalled) SteamSession.toggleGame(game.appId) }
                         )
                         GameCapsule(game, Modifier.padding(end = 8.dp))
-                        Text(
-                            game.name,
-                            Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(game.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (alreadyInstalled) {
+                                val place = installedLibraries[game.appId]
+                                if (!place.isNullOrBlank()) {
+                                    Text(
+                                        if (SteamLibrary.isPrivateLibrary(context, place)) "Private" else place,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                         val copied = copiedBytes[game.appId] ?: 0L
                         val chosen = game.chosenBytes(off)
                         val remain = chosen?.let { (it - copied).coerceAtLeast(0L) }

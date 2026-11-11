@@ -35,6 +35,7 @@ object SteamPackages {
     @JvmStatic
     fun ensureCurrent(context: Context, container: Container?, onStatus: Status): Boolean {
         if (container == null) return true
+        SteamLibrary.attachClientDrive(context, container)
         val client = SteamClientLaunch.clientDir(context, container) ?: return true
         try {
             onStatus.report("Checking Steam…")

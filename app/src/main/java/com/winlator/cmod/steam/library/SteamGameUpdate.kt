@@ -175,6 +175,7 @@ object SteamGameUpdate {
         }
         val error = failure.get()
         if (error != null) throw IOException(error.message ?: "Game update failed.", error)
+        SteamPatches.apply(library, info.appId)
     }
 
     private fun writeRecord(record: File, info: PublishedBuild, steamId: String?) {

@@ -20,7 +20,7 @@ object SteamClientLaunch {
         if (!SteamFeature.ENABLED) return null
         val library = SteamStore.libraryDir(context) ?: return null
         if (!owns(context, container)) return null
-        return File(library, ".steam/client")
+        return SteamLibrary.prepareClient(context)
     }
 
     // steam_api returns "restart Steam" unless the game process itself was started
@@ -38,10 +38,13 @@ object SteamClientLaunch {
         if (!SteamFeature.ENABLED) return startCommand
         val library = SteamStore.libraryDir(context) ?: return startCommand
         if (!owns(context, container)) return startCommand
+        val home = SteamLibrary.steamHome(context)
+        SteamLibrary.attachClientDrive(context, container)
+        val clientLetter = driveLetter(container, home.absolutePath) ?: return startCommand
         val letter = driveLetter(container, library) ?: return startCommand
         // The installer stub ships a Steam.exe and no steamclient.dll. Starting
         // the host then only produces the sign-in dialog.
-        val dll = File(library, ".steam/client/steamclient.dll")
+        val dll = File(SteamLibrary.prepareClient(context), "steamclient.dll")
         if (!dll.isFile) return startCommand
         // 64-bit games load steamclient64.dll and join this host. Proton would
         // send tier0_s64 and vstdlib_s64 to ntdll, which does not export them.
@@ -50,6 +53,7 @@ object SteamClientLaunch {
         drive.mkdirs()
         if (!copyHost(context, drive)) return startCommand
         val id = appId.filter { it.isDigit() }
+        id.toIntOrNull()?.let { SteamPatches.apply(library, it) }
         val files = if (gameFilesReady(startCommand)) "ok" else "bad"
         // steamclient reads this when the game process has no SteamAppId.
         // Without it GetAppID is 0 and the game reports that Steam is not running.
@@ -57,7 +61,7 @@ object SteamClientLaunch {
         val gameDir = windowsGameDir(letter, library, startCommand)
         FileUtils.writeString(
             File(drive, "steam-host.txt"),
-            launchFile(context, letter, id, startCommand, files, gameDir),
+            launchFile(context, clientLetter, letter, id, startCommand, files, gameDir),
         )
         return "C:\\steamhost.exe C:\\steam-host.txt"
     }
@@ -187,6 +191,7 @@ object SteamClientLaunch {
 
     private fun launchFile(
         context: Context,
+        clientLetter: String,
         letter: String,
         appId: String,
         startCommand: String,
@@ -200,7 +205,7 @@ object SteamClientLaunch {
             "token=$token\r\n" +
             "steamid=$steamId\r\n" +
             "appid=$appId\r\n" +
-            "client=$letter:\\.steam\\client\r\n" +
+            "client=$clientLetter:\\.steam\\client\r\n" +
             "gamedir=$gameDir\r\n" +
             "files=$files\r\n" +
             "command=$startCommand\r\n"

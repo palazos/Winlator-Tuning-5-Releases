@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -353,11 +354,14 @@ internal fun CompactArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
                 )
             )
             Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkCompat(
-                    userArtworkPath(item) ?: item.coverPath ?: item.bannerPath ?: item.iconPath,
-                    item.fallbackIcon,
-                    Modifier.size(68.dp).clip(RoundedCornerShape(11.dp))
-                )
+                Box(Modifier.size(68.dp)) {
+                    ArtworkCompat(
+                        userArtworkPath(item) ?: item.coverPath ?: item.bannerPath ?: item.iconPath,
+                        item.fallbackIcon,
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp))
+                    )
+                    if (item.steam) SteamCornerBadge(Modifier.align(Alignment.TopEnd).padding(3.dp))
+                }
                 Spacer(Modifier.width(13.dp))
                 Column(Modifier.weight(1f)) {
                     Text(item.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -390,7 +394,12 @@ internal fun CoverArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
                 Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(item.containerName, color = Color.White.copy(.72f), style = MaterialTheme.typography.bodySmall)
             }
-            Box(Modifier.align(Alignment.TopEnd)) { MenuButtonCompat(item, cb, true) }
+            Box(Modifier.align(Alignment.TopEnd)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MenuButtonCompat(item, cb, true)
+                    if (item.steam) SteamCornerBadge(Modifier.padding(end = 8.dp))
+                }
+            }
             Box(Modifier.align(Alignment.BottomEnd).padding(9.dp)) { PlayCompat(item, cb, true) }
         }
     }
@@ -406,6 +415,21 @@ private fun RequestArtworkCompat(item: LibraryItem, cb: LibraryCallbacks) {
 
 private fun userArtworkPath(item: LibraryItem): String? =
     item.iconPath?.takeIf { it.endsWith(".user.png", ignoreCase = true) }
+
+@Composable
+internal fun SteamCornerBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(22.dp).background(Color.Black.copy(.72f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(R.drawable.steam_ic_steam),
+            "Steam",
+            modifier = Modifier.size(14.dp),
+            tint = Color.Unspecified
+        )
+    }
+}
 
 @Composable
 private fun ArtworkCompat(path: String?, fallback: Bitmap?, modifier: Modifier) {
