@@ -24,8 +24,7 @@ public abstract class ProtonPackageManager {
     private static final String TAG = "ProtonPackageManager";
     public static final String DEFAULT_IDENTIFIER = "proton-9.0-arm64ec";
     private static final String RELEASE_BASE_URL = "https://github.com/Other-backup/winlator-imagefs/releases/download/protons-zst-latest/";
-    private static final String RELEASE_NEW_BASE_URL = "https://github.com/Other-backup/winlator-imagefs-v2/releases/download/c/";
-    private static final String RELEASE_D_BASE_URL = "https://github.com/Other-backup/winlator-imagefs-v2/releases/download/d/";
+    private static final String OWN_RELEASE_URL = "https://github.com/palazos/winlator-proton/releases/download/protons/";
     private static final OkHttpClient HTTP = new OkHttpClient();
 
     public static class PackageInfo {
@@ -57,20 +56,32 @@ public abstract class ProtonPackageManager {
 
     private static final List<PackageInfo> PACKAGES = Arrays.asList(
             new PackageInfo("proton-9.0-arm64ec", "Proton 9 arm64ec", "proton-9.0-arm64ec.tar.zst",
-                    new long[]{73570637L}, RELEASE_NEW_BASE_URL + "proton-9.0-arm64ec.tar.zst",
+                    new long[]{73570637L}, OWN_RELEASE_URL + "proton-9.0-arm64ec.tar.zst",
                     "5f9375640479a5b2c4c3998fda689bb5085febc8fcdb7b6998c79d925392991a"),
             new PackageInfo("proton-10.0-5-arm64ec", "Proton 10.0-5 arm64ec", "proton-wine-10.0-5-arm64ec.tar.zst",
-                    new long[]{132067976L}, RELEASE_D_BASE_URL + "proton-wine-10.0-5-arm64ec.tar.zst",
+                    new long[]{132067976L}, OWN_RELEASE_URL + "proton-wine-10.0-5-arm64ec.tar.zst",
                     "8cf0db4bb5e7e266e9e22e45e76722fb62cfbbf4e5e0e167a90c05c508e310ee"),
             new PackageInfo("proton-9.0-x86_64", "Proton 9 x86_64", "proton-9.0-x86_64.tar.zst",
-                    new long[]{54043009L}, RELEASE_NEW_BASE_URL + "proton-9.0-x86_64.tar.zst",
+                    new long[]{54043009L}, OWN_RELEASE_URL + "proton-9.0-x86_64.tar.zst",
                     "b4688130cd15818c2c46e66f2f7f7146d459a2d95bee1b3daf970f50dc4f8331"),
             new PackageInfo("proton-10.0-5-x86_64", "Proton 10.0-5 x86_64", "proton-10.0-5-x86_64.wcp",
-                    new long[]{72882772L}, RELEASE_D_BASE_URL + "proton-10.0-5-x86_64.wcp",
+                    new long[]{72882772L}, OWN_RELEASE_URL + "proton-10.0-5-x86_64.wcp",
                     "2a5759e48b5f856d36eedac3e5159054629260a792fcf9c167140e02c06d8f0c"),
             new PackageInfo("proton-11.0-1-arm64ec", "Proton 11.0-1 arm64ec", "proton-wine-11.0-1-arm64ec.wcp.xz",
-                    new long[]{127896076L}, RELEASE_D_BASE_URL + "proton-wine-11.0-1-arm64ec.wcp.xz",
+                    new long[]{127896076L}, OWN_RELEASE_URL + "proton-wine-11.0-1-arm64ec.wcp.xz",
                     "a360f849f0ce3a808dacec854f25a641735a62ecc0eca8e09b7b7f7ff44041ff"),
+            new PackageInfo("proton-11.0-2-arm64ec", "Proton 11.0-2 arm64ec", "proton-wine-11.0-2-arm64ec.wcp.xz",
+                    new long[]{88990100L}, OWN_RELEASE_URL + "proton-wine-11.0-2-arm64ec.wcp.xz",
+                    "56ecc2ea71078847a5c8a053522c56baff5b455141752bf014a72ae23d3c5d66"),
+            new PackageInfo("proton-11.0-2-x86_64", "Proton 11.0-2 x86_64", "proton-11.0-2-x86_64.wcp",
+                    new long[]{63610455L}, OWN_RELEASE_URL + "proton-11.0-2-x86_64.wcp",
+                    "bd53db23fc47bd88e53b3cf314259ce0cfe14f2525fe7807246660b804654bc2"),
+            new PackageInfo("proton-11.0-12.3-arm64ec", "DroidDeck-Proton 11.0-12.3 arm64ec", "DroidDeck-proton-11.0-12.3-arm64ec.wcp",
+                    new long[]{117794494L}, OWN_RELEASE_URL + "DroidDeck-proton-11.0-12.3-arm64ec.wcp",
+                    "b88e121021403fdd3133260a9000024c6549732fd7d33436f30a47c97cb169be"),
+            new PackageInfo("proton-11.0-12.3-x86_64", "DroidDeck-Proton 11.0-12.3 x86_64", "DroidDeck-proton-11.0-12.3-x86_64.wcp",
+                    new long[]{63884417L}, OWN_RELEASE_URL + "DroidDeck-proton-11.0-12.3-x86_64.wcp",
+                    "0dd99309919b77a8701fbf5ddaf698ea646c630ebec86b52d4ff359fb8572361"),
             new PackageInfo("proton-10-arm64ec", "Proton 10 arm64ec (Legacy)", "proton-10-arm64ec.tar.zst",
                     new long[]{52428800L, 52428800L, 52428800L, 52428800L, 7195940L})
     );

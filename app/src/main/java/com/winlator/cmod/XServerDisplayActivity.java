@@ -91,6 +91,7 @@ import com.winlator.cmod.steam.core.SteamFeature;
 import com.winlator.cmod.steam.library.SteamClientLaunch;
 import com.winlator.cmod.steam.library.SteamGameUpdate;
 import com.winlator.cmod.steam.library.SteamPackages;
+import com.winlator.cmod.steam.library.SteamProton;
 import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.InputControlsManager;
 import com.winlator.cmod.math.Mathf;
@@ -764,6 +765,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     }
                     String appId = shortcut != null ? shortcut.getExtra("steamAppId", "") : "";
                     SteamGameUpdate.ensureCurrent(this, container, appId, preloaderDialog::setLaunchStatus);
+                    if (shortcut != null && !SteamProton.ensurePrefix(this, shortcut, preloaderDialog::setLaunchStatus)) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            preloaderDialog.close();
+                            showToast(this, "Could not prepare this Proton. The game was not started.");
+                            finish();
+                        });
+                        return;
+                    }
                 }
                 setupWineSystemFiles();
                 extractGraphicsDriverFiles();

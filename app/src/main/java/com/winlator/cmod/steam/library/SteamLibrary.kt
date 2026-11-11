@@ -31,9 +31,9 @@ import java.util.concurrent.TimeUnit
 import android.os.Handler
 import android.os.Looper
 
-// The Steam container is created after login. It uses Proton 11 ARM64EC, not the
-// bundled Proton 9: the current Steam client is a new Chromium build and Wine 9
-// does not keep up with it. x86_64 Proton is the wrong build for this device.
+// The Steam container is created after login and stays on Proton 11 ARM64EC.
+// The current Steam client is a new Chromium build and Wine 9 does not keep up
+// with it. A shortcut can move to a clone on another Proton, including x86_64.
 // Startup stays normal so a later Steam client is not killed on boot.
 object SteamLibrary {
     private const val TAG = "WinlatorSteam"

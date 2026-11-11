@@ -45,6 +45,7 @@ import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.PreloaderDialog;
 import com.winlator.cmod.core.StringUtils;
+import com.winlator.cmod.steam.library.SteamProton;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.fexcore.FEXCoreManager;
 import com.winlator.cmod.fexcore.FEXCorePreset;
@@ -74,6 +75,7 @@ public class ShortcutSettingsDialog extends ContentDialog implements DXVKConfigD
     private TextView tvGraphicsDriverVersion;
     private String box64Version;
     private ContentsManager contentsManager;
+    private final ArrayList<String> steamProtonIds = new ArrayList<>();
     private static final ExecutorService CONTENT_IO_EXECUTOR = Executors.newSingleThreadExecutor();
 
     public ShortcutSettingsDialog(ShortcutsFragment fragment, Shortcut shortcut) {
@@ -520,8 +522,53 @@ public class ShortcutSettingsDialog extends ContentDialog implements DXVKConfigD
             if (nameChanged) {
                 renameShortcut(name);
             }
+            switchSteamProton();
+        });
+        bindSteamProton();
+    }
+
+    private void bindSteamProton() {
+        LinearLayout section = findViewById(R.id.LLSteamProton);
+        Spinner spinner = findViewById(R.id.SSteamProton);
+        if (fragment.getContext() == null || !SteamProton.applies(fragment.getContext(), shortcut)) {
+            section.setVisibility(View.GONE);
+            return;
+        }
+        section.setVisibility(View.VISIBLE);
+        ArrayList<String> labels = new ArrayList<>();
+        int selected = 0;
+        String current = shortcut.container.getWineVersion();
+        for (SteamProton.Choice choice : SteamProton.choices()) {
+            steamProtonIds.add(choice.getId());
+            labels.add(SteamProton.label(fragment.getContext(), choice));
+            if (choice.getId().equals(current)) selected = steamProtonIds.size() - 1;
+        }
+        spinner.setAdapter(new ArrayAdapter<>(fragment.getContext(), android.R.layout.simple_spinner_dropdown_item, labels));
+        spinner.setSelection(selected);
+    }
+
+    private void switchSteamProton() {
+        if (steamProtonIds.isEmpty() || fragment.getActivity() == null) return;
+        Spinner spinner = findViewById(R.id.SSteamProton);
+        int index = spinner.getSelectedItemPosition();
+        if (index < 0 || index >= steamProtonIds.size()) return;
+        String selected = steamProtonIds.get(index);
+        if (selected.equals(shortcut.container.getWineVersion())) return;
+        PreloaderDialog preloader = new PreloaderDialog(fragment.getActivity());
+        preloader.show(R.string.starting_up);
+        CONTENT_IO_EXECUTOR.execute(() -> {
+            boolean switched = SteamProton.assign(fragment.getContext(), shortcut, selected, preloader::setLaunchStatus);
+            if (fragment.getActivity() == null) return;
+            fragment.getActivity().runOnUiThread(() -> {
+                preloader.close();
+                if (!switched && fragment.getContext() != null) {
+                    Toast.makeText(fragment.getContext(), "Could not switch this shortcut to that Proton.", Toast.LENGTH_LONG).show();
+                }
+                if (fragment.isAdded()) fragment.reloadContainers();
+            });
         });
     }
+
     private void applyFieldSetLabelStylesDynamically(ViewGroup rootView, boolean isDarkMode) {
         for (int i = 0; i < rootView.getChildCount(); i++) {
             View child = rootView.getChildAt(i);

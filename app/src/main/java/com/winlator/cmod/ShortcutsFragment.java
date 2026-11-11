@@ -595,6 +595,12 @@ public class ShortcutsFragment extends Fragment {
         return targetDir;
     }
 
+    public void reloadContainers() {
+        if (getContext() == null) return;
+        manager = new ContainerManager(getContext());
+        loadShortcutsList();
+    }
+
     public void loadShortcutsList() {
         boolean hadShortcuts = !allShortcuts.isEmpty();
         ArrayList<Shortcut> shortcuts = manager.loadShortcuts();

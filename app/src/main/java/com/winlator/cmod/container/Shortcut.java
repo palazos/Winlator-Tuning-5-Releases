@@ -169,9 +169,17 @@ public class Shortcut {
 
     public void saveData() {
         String content = "[Desktop Entry]\n";
+        boolean sawExec = false;
         for (String line : FileUtils.readLines(file)) {
             if (line.contains("[Extra Data]")) break;
-            if (!line.contains("[Desktop Entry]") && !line.isEmpty()) content += line + "\n";
+            if (!line.contains("[Desktop Entry]") && !line.isEmpty()) {
+                content += line + "\n";
+                if (line.startsWith("Exec=")) sawExec = true;
+            }
+        }
+        // A missing file reads as no lines. Keep the command the shortcut was opened with.
+        if (!sawExec && path != null && !path.isEmpty()) {
+            content += "Exec=wine \"" + path.replace("\"", "") + "\"\n";
         }
 
         if (extraData.length() > 0) {
@@ -246,6 +254,18 @@ public class Shortcut {
 
             if (!containerIdFound) {
                 updatedContent.append("container_id:").append(newContainer.id).append("\n");
+            }
+            if (!updatedContent.toString().contains("\nExec=") && !updatedContent.toString().startsWith("Exec=")
+                    && path != null && !path.isEmpty()) {
+                String exec = "Exec=wine \"" + path.replace("\"", "") + "\"\n";
+                int header = updatedContent.indexOf("[Desktop Entry]");
+                if (header >= 0) {
+                    int insertAt = header + "[Desktop Entry]".length();
+                    if (insertAt < updatedContent.length() && updatedContent.charAt(insertAt) == '\n') insertAt++;
+                    updatedContent.insert(insertAt, exec);
+                } else {
+                    updatedContent.insert(0, "[Desktop Entry]\n" + exec);
+                }
             }
 
             FileUtils.writeString(newShortcutFile, updatedContent.toString());

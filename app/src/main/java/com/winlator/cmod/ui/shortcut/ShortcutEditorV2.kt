@@ -81,6 +81,8 @@ import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.core.DefaultVersion
+import com.winlator.cmod.core.PreloaderDialog
+import com.winlator.cmod.steam.library.SteamProton
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.GPUInformation
 import com.winlator.cmod.core.GameSaveManager
@@ -418,6 +420,9 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
         ShortcutEditorStateV2(shortcut)
     }
     val scope = rememberCoroutineScope()
+    val protonChoices = remember { if (SteamProton.applies(context, shortcut)) SteamProton.choices() else emptyList() }
+    val protonLabels = remember { protonChoices.map { SteamProton.label(context, it) } }
+    var switchingProton by remember { mutableStateOf(false) }
     LaunchedEffect(shortcut.file.path) {
         state.syncOpenGlEnvironment()
     }
@@ -514,6 +519,29 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
         }
     }
 
+    fun switchProton(label: String) {
+        if (switchingProton) return
+        val protonId = protonChoices.firstOrNull { SteamProton.label(context, it) == label }?.id ?: return
+        if (protonId == shortcut.container.wineVersion) return
+        val activity = fragment.activity ?: return
+        switchingProton = true
+        val preloader = PreloaderDialog(activity)
+        preloader.show(R.string.starting_up)
+        scope.launch {
+            val switched = withContext(Dispatchers.IO) {
+                SteamProton.assign(context, shortcut, protonId) { status -> preloader.setLaunchStatus(status) }
+            }
+            preloader.close()
+            switchingProton = false
+            if (!switched) {
+                Toast.makeText(context, "Could not switch this shortcut to that Proton.", Toast.LENGTH_LONG).show()
+            } else {
+                if (fragment is ShortcutsFragment) fragment.reloadContainers()
+                close()
+            }
+        }
+    }
+
     var category by remember { mutableStateOf("General") }
     val categories = listOf(
         ShortcutCategoryItemV2("General", Icons.Outlined.Settings),
@@ -574,7 +602,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
                             category, state, catalog, screenEntries, graphicsEntries, audioEntries,
                             wrapperEntries, localeEntries, soundFonts, gpuNames, fexPresets, boxPresets,
                             profiles, containers, ::environmentLabel, ::changeContainer, ::createContainer, ::enterContainer,
-                            ::installRuntime, ::installDriver, context
+                            ::installRuntime, ::installDriver, protonLabels, ::switchProton, context
                         )
                     }
                 }
@@ -600,7 +628,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
                             category, state, catalog, screenEntries, graphicsEntries, audioEntries,
                             wrapperEntries, localeEntries, soundFonts, gpuNames, fexPresets, boxPresets,
                             profiles, containers, ::environmentLabel, ::changeContainer, ::createContainer, ::enterContainer,
-                            ::installRuntime, ::installDriver, context
+                            ::installRuntime, ::installDriver, protonLabels, ::switchProton, context
                         )
                     }
                 }
@@ -840,11 +868,21 @@ private fun ShortcutCategoryV2(
     enterContainer: () -> Unit,
     installRuntime: (String, String, (String) -> Unit) -> Unit,
     installDriver: (DriverOption) -> Unit,
+    protonLabels: List<String>,
+    switchProton: (String) -> Unit,
     context: Context
 ) {
     when (category) {
         "General" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsCard { SettingText("Name", s.name) { s.name = it } }
+            if (protonLabels.isNotEmpty()) {
+                val current = SteamProton.choices().firstOrNull { it.id == s.container.wineVersion }
+                    ?.let { SteamProton.label(context, it) }
+                    ?: protonLabels.first()
+                SettingsCard {
+                    SettingChoice("Proton", current, protonLabels, switchProton)
+                }
+            }
             SettingsCard {
                 val currentLabel = environmentLabel(s.container)
                 if (containers.size > 1) {
