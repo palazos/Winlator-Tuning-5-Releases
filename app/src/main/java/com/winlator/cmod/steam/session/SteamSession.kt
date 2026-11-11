@@ -649,7 +649,7 @@ object SteamSession {
     private fun startQr() {
         val steam = client ?: return
         try {
-            setPhase(SteamPhase.CREDENTIALS, "Scan the code with the Steam app.")
+            setPhase(SteamPhase.CREDENTIALS, "")
             val details = AuthSessionDetails()
             details.deviceFriendlyName = "Winlator Tuning"
             details.persistentSession = true

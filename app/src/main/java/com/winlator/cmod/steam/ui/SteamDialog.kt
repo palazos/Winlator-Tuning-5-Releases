@@ -190,6 +190,16 @@ private fun Credentials(qr: android.graphics.Bitmap?) {
     val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     val form: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier) {
+            Text("Sign in with your Steam password or the QR code.")
+            Spacer(Modifier.height(4.dp))
+            Text("Keep the Steam Guard authenticator handy.")
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Winlator Tuning does not store passwords.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
