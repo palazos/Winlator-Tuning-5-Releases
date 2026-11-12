@@ -234,7 +234,8 @@ private:
             return {total.exchange(0) / 1000.0 / std::max<u64>(1, n), maximum.exchange(0) / 1000.0};
         }
     };
-    void Collect(Window*, Scene&, bool ancestorsMapped);
+    void Collect(Window*, Scene&, bool ancestorsMapped, const Rect& parentClip);
+    static bool IsClippedOut(Window*);
     bool PatchPresent(const sp<PresentTicket>&, const sp<PresentTicket>& previousDirect);
     bool IsWindowFiltered(Window*) const;
     void Worker();

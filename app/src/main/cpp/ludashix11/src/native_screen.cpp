@@ -196,9 +196,27 @@ void NativeScreen::RemoveExternal(u32 id, u64 generation, const sp<NativeExterna
         externalFrames.erase(found); PostInvalidate();
     }
 }
-void NativeScreen::Collect(Window* w, Scene& frame, bool ancestorsMapped) {
+static Rect IntersectRect(const Rect& a, const Rect& b) {
+    return {std::max(a.left, b.left), std::max(a.top, b.top),
+            std::min(a.right, b.right), std::min(a.bottom, b.bottom)};
+}
+static bool EmptyRect(const Rect& r) { return r.left >= r.right || r.top >= r.bottom; }
+bool NativeScreen::IsClippedOut(Window* w) {
+    Rect clip = w->GetInRect();
+    for (auto* parent = w->GetParent(); parent; parent = parent->GetParent()) {
+        clip = IntersectRect(clip, parent->GetInRect());
+        if (EmptyRect(clip)) return true;
+    }
+    return false;
+}
+void NativeScreen::Collect(Window* w, Scene& frame, bool ancestorsMapped, const Rect& parentClip) {
     bool viewable = ancestorsMapped && w->IsMapped();
     if (!viewable) return;
+    // Wine parks inactive Vulkan client windows under a tiny offscreen parent.
+    // X clips children to their parent, so such a window must not be drawn
+    // full size over the active one. Partial overlap is still drawn unclipped.
+    const Rect clip = IntersectRect(parentClip, w->GetInRect());
+    if (EmptyRect(clip)) return;
     if (!w->IsRoot() && !w->IsInputOnly() && w->GetDrawable() &&
         w->GetWidth() > 1 && w->GetHeight() > 1 && !IsWindowFiltered(w)) {
         auto i = direct.find(w->id);
@@ -225,7 +243,7 @@ void NativeScreen::Collect(Window* w, Scene& frame, bool ancestorsMapped) {
     }
     // Hiding a window's own content must not hide its mapped children: Wine
     // game windows can be parented beneath the filtered Explorer desktop.
-    for (auto* child : w->GetChildren()) Collect(child, frame, viewable);
+    for (auto* child : w->GetChildren()) Collect(child, frame, viewable, clip);
 }
 void NativeScreen::MutateDrawable(Drawable* drawable, const void* callback, void (*write)(const void*)) {
     auto* image = static_cast<NativeDrawable*>(drawable);
@@ -280,7 +298,8 @@ void NativeScreen::PostInvalidate() {
     }
     if (DiagnosticsEnabled()) metricSceneBuilds.fetch_add(1, std::memory_order_relaxed);
     Scene frame;
-    Collect(server.GetWindowManager().GetRootWindow(), frame, true);
+    auto* root = server.GetWindowManager().GetRootWindow();
+    Collect(root, frame, true, root->GetInRect());
     // An opaque fullscreen game makes desktop/background draws unnecessary.
     const auto& info = server.GetScreenInfo();
     const bool displayX = server.RendererConfig().backend == NativeRendererConfig::Backend::DisplayX;
@@ -405,8 +424,9 @@ void NativeScreen::HudFrame(u32 id) {
     auto* previous = server.GetResource(hudWindow);
     auto* active = previous && previous->GetType() == XResourceType::Window
             ? previous->As<Window>() : nullptr;
-    if (active && (!active->IsAllAncestorsMapped() || IsWindowFiltered(active)))
+    if (active && (!active->IsAllAncestorsMapped() || IsWindowFiltered(active) || IsClippedOut(active)))
         active = nullptr;
+    if (IsClippedOut(window)) return;
     if (active && active != anchor) {
         // Never reset the counter because a background or child window also
         // presents. Keep the first active Mesa renderer, just as the Java HUD
