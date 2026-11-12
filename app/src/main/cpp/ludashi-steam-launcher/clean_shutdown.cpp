@@ -42,6 +42,7 @@ void* g_cs_engine = nullptr;
 int g_cs_hUser = 0;
 int g_cs_hPipe = 0;
 unsigned int g_cs_appId = 0;
+bool g_cs_launch_cloud_off = false;
 
 constexpr int kVtEngine_GetIClientRemoteStorage = 24;
 constexpr int kVtRS_EvaluateRemoteStorageSyncState = 71;
@@ -530,6 +531,10 @@ extern "C" void ludashi_launcher_ready_for_shutdown(void) {
 
 extern "C" void ludashi_launcher_set_cloud_context(void* engine, int hUser, int hPipe,
                                               unsigned int appId) {
+    if (g_cs_launch_cloud_off) {
+        ludashi_log("cloud: exit upload disabled for this session — the launch sync had no cloud");
+        return;
+    }
     g_cs_engine = engine;
     g_cs_hUser = hUser;
     g_cs_hPipe = hPipe;
@@ -932,7 +937,17 @@ extern "C" int ludashi_launcher_cloud_run(void* engine, int hUser, int hPipe,
         ludashi_log(buf);
     }
 
-    if (sawSyncCallback && lastSyncResult != kEResultOK) {
+    if (!onExit && sawSyncCallback && lastSyncResult != kEResultOK &&
+        finalState == kSyncDisabled && lastSyncTransfers == 0) {
+        // Seen on a first launch before AppInfoUpdateComplete_t: nothing to download,
+        // so do not block the game. The exit upload is skipped for this session
+        // because the client may not know the app's cloud config yet.
+        g_cs_launch_cloud_off = true;
+        std::snprintf(buf, sizeof(buf),
+            "cloud: launch sync for app=%u returned EResult %d while Steam reports cloud "
+            "disabled and moved no files — starting the game without a cloud session",
+            appId, lastSyncResult);
+    } else if (sawSyncCallback && lastSyncResult != kEResultOK) {
         std::snprintf(buf, sizeof(buf),
             "cloud: %s sync FAILED for app=%u — Steam returned EResult %d and moved %d file(s); "
             "local saves kept",
