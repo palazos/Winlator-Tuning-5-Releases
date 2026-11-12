@@ -168,6 +168,7 @@ object SteamLaunch {
         // Also covers pinned/home shortcuts and a different container sharing this install.
         SteamGoldberg.restore(game)
         if (shortcut!!.getExtra("steamLaunchMode") == "Goldberg") SteamGoldberg.prepare(context, game, id)
+        if (com.winlator.cmod.steampatches.SteamPatches.enabled(shortcut)) com.winlator.cmod.steampatches.SteamPatches.apply(game, id)
         if (shortcut.getExtra("steamLaunchMode", "RealSteam") != "RealSteam") { SteamSocial.status.value = com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.steam_friends_empty); return }
         val saved = SteamCredentials.load(context) ?: error("Sign in to Steam before launching this game")
         env.put("LUDASHI_STEAM_TOKEN", saved.getString("token"))

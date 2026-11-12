@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import com.winlator.cmod.R
+import com.winlator.cmod.steampatches.SteamPatches
 import com.winlator.cmod.ShortcutsFragment
 import com.winlator.cmod.XrActivity
 import com.winlator.cmod.XServerDisplayActivity
@@ -734,6 +735,33 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
 }
 
 @Composable
+private fun ShortcutSteamPatchCard(s: ShortcutEditorStateV2, context: Context) {
+    val appId = s.shortcut.getExtra("steamAppId").toIntOrNull() ?: return
+    val summary = SteamPatches.summary(appId) ?: return
+    val scope = rememberCoroutineScope()
+    var enabled by remember(s.shortcut.file.path) { mutableStateOf(SteamPatches.enabled(s.shortcut)) }
+    SettingsCard {
+        SettingToggle(uiStr(R.string.steampatches_title), enabled) { on ->
+            enabled = on
+            s.extra(SteamPatches.EXTRA, if (on) null else "0")
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val dir = com.winlator.cmod.ludashisteam.SteamGames.directory(context, appId)
+                    if (on) SteamPatches.apply(dir, appId) else SteamPatches.restore(dir, appId)
+                }
+            }
+        }
+        SettingsDivider()
+        Text(
+            uiStr(summary) + if (enabled) "\n" + uiStr(R.string.steampatches_off_note) else "",
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun ShortcutGameSavesCard(s: ShortcutEditorStateV2, context: Context) {
     val globalEnabled = GameSaveManager.isGlobalAutoBackupEnabled(context)
     val active = globalEnabled || s.gameSavesEnabled
@@ -1026,6 +1054,7 @@ private fun ShortcutCategoryV2(
                 }
             }
             ShortcutGameSavesCard(s, context)
+            ShortcutSteamPatchCard(s, context)
         }
 
         "Video" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

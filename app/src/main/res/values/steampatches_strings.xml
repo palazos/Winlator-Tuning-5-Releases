@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steampatches_title">Game patch</string>
+    <string name="steampatches_off_note">Turning this off restores the original game files.</string>
+    <string name="steampatches_squad_blast">Lets public matches start and keeps Photon from dropping the session.</string>
+</resources>

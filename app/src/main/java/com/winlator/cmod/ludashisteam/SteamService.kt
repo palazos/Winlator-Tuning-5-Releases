@@ -386,6 +386,7 @@ object SteamSession {
                         work {
                             if (success) {
                                 dir.walkTopDown().filter { it.isFile && it.name.endsWith(".ludashi-original") }.forEach { it.delete() }
+                                if (com.winlator.cmod.steampatches.SteamPatches.enabled(SteamGames.shortcut(context, id))) com.winlator.cmod.steampatches.SteamPatches.apply(dir, id)
                                 File(context.filesDir, "steam-library/$id.json").writeText(SteamStorage.record(info, dir, branch, language).toString())
                                 main.post { SteamGames.changed() }
                             }
