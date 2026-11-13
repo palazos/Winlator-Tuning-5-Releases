@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Tuning launcher icon: the logo plus the green mark.
+     Kept as a drawable so the density PNGs named ic_launcher_foreground
+     cannot replace it. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:width="66dp"
