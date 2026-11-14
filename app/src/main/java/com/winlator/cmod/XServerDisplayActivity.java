@@ -157,6 +157,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private static final boolean DISABLE_TOUCHSCREEN_AUTO_HIDE = true;
     private static final HashMap<String, Boolean> WINE_XRANDR_SUPPORT_CACHE = new HashMap<>();
     private final AtomicBoolean exiting = new AtomicBoolean(false);
+    private final Object startupLock = new Object();
+    private boolean launchCancelled;
 
     public static String NOTIFICATION_CHANNEL_ID = "Winlator";
     public static int NOTIFICATION_ID = -1;
@@ -229,6 +231,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private boolean isPaused = false;
     private boolean isRelativeMouseMovement = false;
     private boolean isMouseDisabled = false;
+    private boolean isCursorHidden = false;
     private boolean simulateTouchScreen = false;
     // Startup applies saved sidebar state and must not write it back over the shortcut.
     private boolean sidebarRestoring = false;
@@ -470,11 +473,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             finish(); return;
         }
         ownsPrefixLease = true;
+        com.winlator.cmod.stores.StoreSessions.pauseForGame();
         containerManager.activateContainer(container);
 
         if (shortcutPath != null && !shortcutPath.isEmpty()) {
             shortcut = new Shortcut(container, new File(shortcutPath));
-            if (com.winlator.cmod.ludashisteam.LudashiSteamFeature.ENABLED && !com.winlator.cmod.ludashisteam.SteamLaunch.canLaunch(this, shortcut)) {
+            if (!com.winlator.cmod.steam.SteamLaunch.canLaunch(this, shortcut)) {
                 android.widget.Toast.makeText(this, "Configure the Steam game first, then enable Steam and sign in if required.", android.widget.Toast.LENGTH_LONG).show();
                 finish(); return;
             }
@@ -579,6 +583,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             Log.d("XServerDisplayActivity", "XInput Disabled from Shortcut: " + xinputDisabledFromShortcut);
 
             simulateTouchScreen = shortcut.getExtra("simTouchScreen").equals("1");
+            isCursorHidden = shortcut.getExtra("hideCursor").equals("1");
             isRelativeMouseMovement = shortcut.getExtra("enableRelativeMouse").equals("1");
             isMouseDisabled = shortcut.getExtra("disableMouse").equals("1");
         } else if (container != null) {
@@ -605,6 +610,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         boolean removeLoadingBarWhenBootingGames = PreferenceManager.getDefaultSharedPreferences(this)
                 .getBoolean("remove_loading_bar_when_booting_games", false);
+        preloaderDialog.setLaunchCancel(() -> {
+            if (exiting.get()) return;
+            launchCancelled = true;
+            preloaderDialog.close();
+            exit();
+        });
         if (!removeLoadingBarWhenBootingGames) preloaderDialog.show(R.string.starting_up);
 
         inputControlsManager = new InputControlsManager(this);
@@ -641,9 +652,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             @Override
             public void onUpdateWindowContent(Window window) {
                 if (!winStarted[0] && window.isApplicationWindow()) {
-                    if (!simulateTouchScreen) {
-                        xServerView.setCursorVisible(true);
-                    }
+                    applyCursorVisibility();
                     preloaderDialog.closeOnUiThread();
                     winStarted[0] = true;
                 }
@@ -733,6 +742,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, builder.build());
 
         Runnable runnable = () -> {
+            if (exiting.get()) return;
             sidebarRestoring = true;
             Switch savedRelativeMouse = findViewById(R.id.SWRelativeMouse);
             if (savedRelativeMouse != null) savedRelativeMouse.setChecked(isRelativeMouseMovement);
@@ -783,29 +793,32 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         }
                     });
             Executors.newSingleThreadExecutor().execute(() -> {
-                setupWineSystemFiles();
-                try {
-                    extractGraphicsDriverFiles();
-                } catch (IllegalStateException error) {
-                    Log.e("OpenGLDriver", "Driver startup failed", error);
-                    runOnUiThread(() -> {
-                        android.widget.Toast.makeText(this, error.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                        exit();
-                    });
-                    return;
-                }
-                changeWineAudioDriver();
-                applyGameRefreshRateUnlock();
-                try {
-                    setupXEnvironment();
-                } catch (PackageManager.NameNotFoundException e) {
-                    throw new RuntimeException(e);
-                } catch (IllegalStateException e) {
-                    Log.e("LudashiX11", "Display startup failed", e);
-                    runOnUiThread(() -> {
-                        android.widget.Toast.makeText(this, e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                        exit();
-                    });
+                synchronized (startupLock) {
+                    if (exiting.get()) return;
+                    setupWineSystemFiles();
+                    try {
+                        extractGraphicsDriverFiles();
+                    } catch (IllegalStateException error) {
+                        Log.e("OpenGLDriver", "Driver startup failed", error);
+                        runOnUiThread(() -> {
+                            android.widget.Toast.makeText(this, error.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+                            exit();
+                        });
+                        return;
+                    }
+                    changeWineAudioDriver();
+                    applyGameRefreshRateUnlock();
+                    try {
+                        setupXEnvironment();
+                    } catch (PackageManager.NameNotFoundException e) {
+                        throw new RuntimeException(e);
+                    } catch (IllegalStateException e) {
+                        Log.e("LudashiX11", "Display startup failed", e);
+                        runOnUiThread(() -> {
+                            android.widget.Toast.makeText(this, e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+                            exit();
+                        });
+                    }
                 }
             });
         };
@@ -1022,9 +1035,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
 
-        if (com.winlator.cmod.ludashisteam.LudashiSteamFeature.ENABLED && shortcut != null && "RealSteam".equals(shortcut.getExtra("steamLaunchMode")) && !shortcut.getExtra("steamAppId").isEmpty()) {
+        if (launchCancelled) {
             new Thread(() -> {
-                com.winlator.cmod.ludashisteam.SteamCloud.awaitShutdown(this, shortcut);
+                synchronized (startupLock) { }
+                runOnUiThread(this::finishExitAfterSteam);
+            }, "CancelGameLaunch").start();
+        } else if (shortcut != null && "RealSteam".equals(shortcut.getExtra("steamLaunchMode")) && !shortcut.getExtra("steamAppId").isEmpty()) {
+            new Thread(() -> {
+                com.winlator.cmod.steam.SteamCloud.awaitShutdown(this, shortcut);
                 runOnUiThread(this::finishExitAfterSteam);
             }, "SteamCloudShutdown").start();
         } else finishExitAfterSteam();
@@ -1100,10 +1118,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (ownsSteamSessionPause) {
             ownsSteamSessionPause = false;
             if (shortcut != null && !shortcut.getExtra("steamAppId").isEmpty()) {
-                com.winlator.cmod.ludashisteam.SteamSocial.closeGuest();
-                com.winlator.cmod.ludashisteam.SteamAchievements.stop();
+                com.winlator.cmod.steam.SteamSocial.closeGuest();
+                com.winlator.cmod.steam.SteamAchievements.stop();
             }
-            com.winlator.cmod.ludashisteam.SteamSession.endGame(getApplicationContext());
+            com.winlator.cmod.steam.SteamSession.endGame(getApplicationContext());
         }
         super.onDestroy();
     }
@@ -1453,7 +1471,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
                             UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.PULSE_SERVER_PATH)));
         }
 
-        if (com.winlator.cmod.ludashisteam.LudashiSteamFeature.ENABLED) com.winlator.cmod.ludashisteam.SteamLaunch.apply(this, shortcut, envVars);
+        if (exiting.get()) return;
+        com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
         guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
 
@@ -1464,18 +1483,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         }
 
-        java.util.concurrent.CountDownLatch gamepadsPrepared = new java.util.concurrent.CountDownLatch(1);
-        runOnUiThread(() -> {
-            try { winHandler.prepareGamepadsForWine(); }
-            finally { gamepadsPrepared.countDown(); }
-        });
-        try {
-            if (!gamepadsPrepared.await(3, java.util.concurrent.TimeUnit.SECONDS))
-                throw new IllegalStateException("Controller preparation timed out");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Controller preparation interrupted", e);
-        }
+        if (exiting.get()) return;
         environment.startEnvironmentComponents();
         SessionWifi.hold(this);
 
@@ -1556,7 +1564,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     : (container != null ? container.getRendererFilterMode() : 0));
             nativeView.setReadyCallback(() -> {
                 preloaderDialog.closeOnUiThread();
-                if (!simulateTouchScreen) nativeView.setCursorVisible(true);
+                applyCursorVisibility();
             });
             xServerView = nativeView;
         } else if (useDisplayX || useEGL) {
@@ -1851,6 +1859,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     xServer.setRelativeMouseMovement(isRelativeMouseMovement);
                 gameExtraPut("enableRelativeMouse", checked ? "1" : null);
                 TouchSimSidebar.onRelativeMouseChanged(checked);
+            });
+        }
+
+        Switch swHideCursor = findViewById(R.id.SWHideCursor);
+        if (swHideCursor != null) {
+            swHideCursor.setChecked(isCursorHidden);
+            swHideCursor.setOnCheckedChangeListener((btn, checked) -> {
+                isCursorHidden = checked;
+                applyCursorVisibility();
+                if (shortcut != null) {
+                    shortcut.putExtra("hideCursor", checked ? "1" : null);
+                    shortcut.saveData();
+                }
             });
         }
 
@@ -3367,7 +3388,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         inputControlsView.setProfile(profile);
-        profile.prepareGamepad();
         inputControlsView.setVisibility(View.VISIBLE);
         inputControlsView.requestFocus();
         updateTouchSimWin32Buttons();
@@ -3489,7 +3509,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         // Refresh existing containers that may have received the CI-repacked
         // Gamescope wrapper instead of the repository's common wrapper asset.
         File graphicsRuntimeMarker = new File(rootDir,
-                "usr/lib/.winlator-graphics-runtime-c7474f7e-25b50a11-v3-stock-wrapper");
+                "usr/lib/.winlator-graphics-runtime-c7474f7e-25b50a11-v6-displayx-09585d59");
         if (firstTimeBoot || !graphicsRuntimeMarker.isFile()) {
             Log.d("XServerDisplayActivity", "Installing paired Pipetto wrapper and common graphics runtime");
             TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/wrapper" + ".tzst",
@@ -3498,7 +3518,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/extra_libs" + ".tzst",
                     rootDir);
             FileUtils.writeString(graphicsRuntimeMarker,
-                    "wrapper=c7474f7e;extra_libs=25b50a11;layers=9d57736d;opengl=split-v1");
+                    "wrapper=c7474f7e;extra_libs=25b50a11;layers=9d57736d;opengl=split-v1;displayx=09585d59a463d2cea86837a95551fd02ee3c6e3ed3c64d9f7cae1d7bee57c75a");
         }
 
         extractOpenGLDriver(rootDir);
@@ -4070,17 +4090,23 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (modernHud != null) modernHud.onFrame();
     }
 
+    private void applyCursorVisibility() {
+        if (xServerView != null) xServerView.setCursorVisible(!isCursorHidden && !simulateTouchScreen);
+    }
+
     private void assignTaskAffinity(Window window) {
+        assignNativeTaskAffinity(window.getProcessId(), window.getClassName(), window.isWoW64());
+    }
+
+    public void assignNativeTaskAffinity(int processId, String className, boolean wow64) {
         if (taskAffinityMask == 0 || taskAffinityMaskWoW64 == 0)
             return;
-        int processId = window.getProcessId();
-        String className = window.getClassName();
-        int processAffinity = window.isWoW64() ? taskAffinityMaskWoW64 : taskAffinityMask;
+        int processAffinity = wow64 ? taskAffinityMaskWoW64 : taskAffinityMask;
 
         if (processId > 0) {
             winHandler.setProcessAffinity(processId, processAffinity);
         } else if (!className.isEmpty()) {
-            winHandler.setProcessAffinity(window.getClassName(), processAffinity);
+            winHandler.setProcessAffinity(className, processAffinity);
         }
     }
 

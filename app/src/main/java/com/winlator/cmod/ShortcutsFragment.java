@@ -305,10 +305,27 @@ public class ShortcutsFragment extends Fragment {
         viewItem.setIcon(R.drawable.ui_ic_view);
         viewItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
-        // Same behavior as the magnifier in landscape: it scans for games.
-        MenuItem scanItem = menu.add(0, MENU_SEARCH, 1, getString(R.string.scan_games));
-        scanItem.setIcon(R.drawable.ui_ic_search);
-        scanItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        MenuItem searchItem = menu.add(0, MENU_SEARCH, 1, "Search");
+        searchItem.setIcon(R.drawable.ui_ic_search);
+        searchItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS |
+                MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW);
+        SearchView searchView = new SearchView(requireContext());
+        ((android.widget.ImageView) searchView.findViewById(androidx.appcompat.R.id.search_button)).setImageResource(R.drawable.ui_ic_search);
+        searchView.setQueryHint(com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_search_games));
+        searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+            @Override
+            public boolean onQueryTextSubmit(String query) {
+                if (libraryController != null) libraryController.setSearchQuery(query);
+                return true;
+            }
+
+            @Override
+            public boolean onQueryTextChange(String query) {
+                if (libraryController != null) libraryController.setSearchQuery(query);
+                return true;
+            }
+        });
+        searchItem.setActionView(searchView);
 
         MenuItem addItem = menu.add(0, MENU_FILE_MANAGER, 2, com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_open_file_manager));
         addItem.setIcon(R.drawable.ui_ic_add);
@@ -353,7 +370,6 @@ public class ShortcutsFragment extends Fragment {
             return true;
         }
         if (item.getItemId() == MENU_SEARCH) {
-            launchScanGames();
             return true;
         }
         if (item.getItemId() == MENU_FILE_MANAGER) {
@@ -669,7 +685,7 @@ public class ShortcutsFragment extends Fragment {
                         iconPath, shortcut.icon, "1".equals(shortcut.getExtra("favorite", "0")), parseLastRunAt(shortcut),
                         shortcut.container != null ? shortcut.container.getWineVersion() : null,
                         shortcut.getUseDisplayX() ? "DisplayX" : shortcut.getRendererNative() ? "EGL" : "Vulkan",
-                        com.winlator.cmod.ludashisteam.SteamLibrary.shortcutAppId(shortcut)));
+                        com.winlator.cmod.steam.SteamLibrary.shortcutAppId(shortcut)));
             }
             libraryHandler.post(() -> {
                 if (isAdded() && libraryController != null && generation == libraryModelGeneration.get()) libraryController.setItems(items);
@@ -742,7 +758,7 @@ public class ShortcutsFragment extends Fragment {
 
     private void openGameDetails(Shortcut shortcut) {
         if (!shortcut.getExtra("steamAppId").isEmpty()) {
-            com.winlator.cmod.ludashisteam.SteamLibrary.INSTANCE.open(requireContext(), "steam://" + shortcut.getExtra("steamAppId"));
+            com.winlator.cmod.steam.SteamLibrary.INSTANCE.open(requireContext(), "steam://" + shortcut.getExtra("steamAppId"));
             return;
         }
         String baseName = FileUtils.getBasename(shortcut.file.getPath());

@@ -171,7 +171,7 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     val container: Container = shortcut.container
     val arm64 = container.getWineVersion().contains("arm64ec", true)
 
-    var name by mutableStateOf(com.winlator.cmod.ludashisteam.SteamGames.displayName(shortcut))
+    var name by mutableStateOf(com.winlator.cmod.steam.SteamGames.displayName(shortcut))
     var screen by mutableStateOf(normalizeResolution(shortcut.getExtra("screenSize", container.getScreenSize())))
     var displayServer by mutableStateOf(
         if (shortcut.getExtra("displayServer", container.getExtra("displayServer", "native")) == "native")
@@ -266,6 +266,7 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     var dinput by mutableStateOf((inputType and WinHandler.FLAG_INPUT_TYPE_DINPUT.toInt()) != 0)
     var disableXInput by mutableStateOf(shortcut.getExtra("disableXinput", "0") == "1")
     var relativeMouse by mutableStateOf(shortcut.getExtra("enableRelativeMouse", "0") == "1")
+    var hideCursor by mutableStateOf(shortcut.getExtra("hideCursor", "0") == "1")
     var disableMouse by mutableStateOf(shortcut.getExtra("disableMouse", "0") == "1")
     var simulatedTouch by mutableStateOf(shortcut.getExtra("simTouchScreen", "0") == "1")
     var syncCpu by mutableStateOf(shortcut.getExtra("syncCpuTopology", if (container.isSyncCpuTopology()) "1" else "0") == "1")
@@ -559,7 +560,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
             shortcut.getExtra("steamAppId").toIntOrNull()?.let { steamId ->
                 Shortcut(target, java.io.File(target.desktopDir, shortcut.file.name)).apply { putExtra("steamConfigured", "0"); saveData() }
                 context.getSharedPreferences("steam-settings", 0).edit().putInt("steam-container-$steamId", target.id).apply()
-                com.winlator.cmod.ludashisteam.SteamGames.changed()
+                com.winlator.cmod.steam.SteamGames.changed()
             }
             Toast.makeText(context, uiStr(R.string.ui_shortcut_copied_to_1_s, target.name), Toast.LENGTH_SHORT).show()
             if (fragment is ShortcutsFragment) fragment.loadShortcutsList()
@@ -746,7 +747,7 @@ private fun ShortcutSteamPatchCard(s: ShortcutEditorStateV2, context: Context) {
             s.extra(SteamPatches.EXTRA, if (on) null else "0")
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    val dir = com.winlator.cmod.ludashisteam.SteamGames.directory(context, appId)
+                    val dir = com.winlator.cmod.steam.SteamGames.directory(context, appId)
                     if (on) SteamPatches.apply(dir, appId) else SteamPatches.restore(dir, appId)
                 }
             }
@@ -1348,6 +1349,8 @@ private fun ShortcutCategoryV2(
                 SettingsDivider()
                 SettingToggle(uiStr(R.string.ui_relative_mouse), s.relativeMouse) { s.relativeMouse = it; s.extra("enableRelativeMouse", if (it) "1" else null) }
                 SettingsDivider()
+                SettingToggle(uiStr(R.string.ui_hide_cursor), s.hideCursor) { s.hideCursor = it; s.extra("hideCursor", if (it) "1" else null) }
+                SettingsDivider()
                 SettingToggle(uiStr(R.string.ui_disable_mouse), s.disableMouse) { s.disableMouse = it; s.extra("disableMouse", if (it) "1" else null) }
                 SettingsDivider()
                 SettingToggle(uiStr(R.string.ui_simulated_touchscreen), s.simulatedTouch) { s.simulatedTouch = it; s.extra("simTouchScreen", if (it) "1" else "0") }
@@ -1534,6 +1537,11 @@ private fun renameShortcutV2(shortcut: Shortcut, requested: String) {
     val clean = requested.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
     if (clean.isBlank() || clean == shortcut.name) return
 
+    if (shortcut.getExtra("gogGameId").isNotBlank() || shortcut.getExtra("ludashiStore").isNotBlank()) {
+        shortcut.putExtra("storeDisplayName", clean)
+        shortcut.saveData()
+        return
+    }
     val parent = shortcut.file.parentFile
     val oldName = shortcut.name
     val ext = shortcut.file.extension.takeIf { it.isNotBlank() } ?: "desktop"

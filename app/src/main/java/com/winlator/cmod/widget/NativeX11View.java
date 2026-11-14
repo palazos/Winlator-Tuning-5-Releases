@@ -148,6 +148,8 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
                     android.util.Log.e("LudashiX11", error);
                     android.widget.Toast.makeText(getContext(), "Native X11: " + error,
                             android.widget.Toast.LENGTH_LONG).show();
+                    ready = true;
+                    if (readyCallback != null) readyCallback.run();
                     return;
                 }
                 // Wine can give a game window a WM_HINTS group leader other than itself, and then
@@ -184,6 +186,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
         handle = nativeCreate(inputProxy.screenInfo.width, inputProxy.screenInfo.height, validationEnabled,
                 driverPath, libraryName, nativeLibDir, presentMode, swapRB, this.backend, displayXFlags);
         setRawInputEnabled(!inputProxy.isRelativeMouseMovement());
+        nativeWindowListener(handle, this);
         inputProxy.setXServerView(this);
         inputProxy.cursorLocker.setEnabled(false);
         inputProxy.pointer.addOnPointerMotionListener(this);
@@ -193,6 +196,14 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
         updateOptions();
     }
     private Object displayTimeline;
+    @androidx.annotation.Keep
+    private void onNativeWindowMapped(int pid, String className, boolean wow64) {
+        post(() -> {
+            if (!destroyed && getContext() instanceof com.winlator.cmod.XServerDisplayActivity)
+                ((com.winlator.cmod.XServerDisplayActivity)getContext()).assignNativeTaskAffinity(pid, className, wow64);
+        });
+    }
+    private static native void nativeWindowListener(long handle, NativeX11View view);
     private void startDisplayTimeline() {
         if (backend == 2 && !paused && !destroyed && displayTimeline == null && Build.VERSION.SDK_INT >= 33)
             displayTimeline = new DisplayTimeline33(this);
@@ -550,6 +561,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
             float sharpness, boolean frameGen, String cachePath, int multiplier, int targetRate,
             int flowScale, float refreshRate, int engine);
     private static native long[] nativeVisualState(long handle);
+    private static native boolean nativeStartupContent(long handle);
     private static native void nativeHudEnabled(long handle, boolean enabled);
     private static native String[] nativeHudSnapshot(long handle);
     private static native long nativeCreate(int width, int height, boolean validationEnabled,

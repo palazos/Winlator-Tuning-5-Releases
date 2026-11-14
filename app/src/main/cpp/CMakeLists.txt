@@ -280,6 +280,7 @@ include_directories(
 )
 
 add_subdirectory(wfg)
+add_subdirectory(lsfg-import)
 
 add_library(vulkan_renderer SHARED
         winlator/renderer/vulkan/vulkan_jni.cpp
@@ -330,7 +331,10 @@ if(WINLATOR_RELEASE)
     target_compile_definitions(vulkan_renderer PRIVATE WINLATOR_RELEASE)
 endif()
 
+target_compile_definitions(vulkan_renderer PRIVATE LSFG_DXBC_TRANSLATION=1)
+
 target_link_libraries(vulkan_renderer
+        lsfg_dxbc
         wfg
         log
         android

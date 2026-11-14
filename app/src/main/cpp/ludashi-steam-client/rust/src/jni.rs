@@ -269,7 +269,7 @@ fn ensure_auth_result_class(env: &mut JNIEnv) -> Option<&'static GlobalRef> {
     if let Some(class) = AUTH_RESULT_CLASS.get() {
         return Some(class);
     }
-    let Ok(class) = env.find_class("com/winlator/cmod/ludashisteam/session/LudashiAuthResult")
+    let Ok(class) = env.find_class("com/winlator/cmod/feature/stores/steam/ludashisteam/LudashiAuthResult")
     else {
         clear_pending_exception(env);
         return None;
@@ -437,7 +437,7 @@ fn dispatch_connection_message(observer: &GlobalRef, bytes: &[u8]) {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamClient_nativeVersion(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamClient_nativeVersion(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -445,7 +445,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamC
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeCreate(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeCreate(
     _env: JNIEnv,
     _class: JClass,
 ) -> jlong {
@@ -453,7 +453,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeDestroy(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeDestroy(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -462,7 +462,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeSetCaBundlePath(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeSetCaBundlePath(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -478,7 +478,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeSetObserver(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeSetObserver(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -518,7 +518,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeConnect(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeConnect(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -538,7 +538,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeDisconnect(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeDisconnect(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -549,7 +549,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiConnection_nativeSend(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiConnection_nativeSend(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -733,7 +733,7 @@ fn call_auth_result_failure(env: &mut JNIEnv, callback: &JObject, code: jint, me
     let _ = env.call_method(
         callback,
         "onAuthResult",
-        "(Lcom/winlator/cmod/ludashisteam/session/LudashiAuthResult;)V",
+        "(Lcom/winlator/cmod/feature/stores/steam/ludashisteam/LudashiAuthResult;)V",
         &[JValue::Object(&result)],
     );
     clear_pending_exception(env);
@@ -814,7 +814,7 @@ fn call_auth_result(env: &mut JNIEnv, callback: &JObject, result: &AuthSessionRe
     let _ = env.call_method(
         callback,
         "onAuthResult",
-        "(Lcom/winlator/cmod/ludashisteam/session/LudashiAuthResult;)V",
+        "(Lcom/winlator/cmod/feature/stores/steam/ludashisteam/LudashiAuthResult;)V",
         &[JValue::Object(&auth_result)],
     );
     clear_pending_exception(env);
@@ -1850,7 +1850,7 @@ fn dispatch_download_complete(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativePickCmUrl(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativePickCmUrl(
     mut env: JNIEnv,
     _class: JClass,
     ca_bundle_path: JString,
@@ -1885,7 +1885,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCreate(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCreate(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jlong {
@@ -1894,7 +1894,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeDestroy(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeDestroy(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -1903,7 +1903,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetCaBundlePath(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetCaBundlePath(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -1918,7 +1918,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetAutoPopulateLibrary(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetAutoPopulateLibrary(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -1930,7 +1930,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetAutoPersonaOnline(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetAutoPersonaOnline(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -1952,7 +1952,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeConnect(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeConnect(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -1975,7 +1975,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeDisconnect(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeDisconnect(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -1996,7 +1996,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeLogOffAndDisconnect(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeLogOffAndDisconnect(
     env: JNIEnv,
     class: JClass,
     handle: jlong,
@@ -2012,13 +2012,13 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
             thread::sleep(flush);
         }
     }
-    Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeDisconnect(
+    Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeDisconnect(
         env, class, handle,
     );
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeIsPlayingBlocked(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeIsPlayingBlocked(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2034,7 +2034,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeMarkPlayingBlocked(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeMarkPlayingBlocked(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2045,7 +2045,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeState(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeState(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2057,7 +2057,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSteamId(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSteamId(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2069,7 +2069,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeFamilyGroupId(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeFamilyGroupId(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2081,7 +2081,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetLibrarySnapshot(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetLibrarySnapshot(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2093,7 +2093,31 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeStartWineBridge(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetLibraryCache(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let Some(handle) = (unsafe { from_session_handle_mut(handle) }) else {
+        return new_string_or_null(&mut env, "{}");
+    };
+    new_string_or_null(&mut env, &handle.core.library().cache_json())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRestoreLibraryCache(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    cache: JString,
+) -> jboolean {
+    let Some(handle) = (unsafe { from_session_handle_mut(handle) }) else { return JNI_FALSE };
+    let Some(cache) = jstring_to_string(&mut env, &cache) else { return JNI_FALSE };
+    if handle.core.library().restore_cache_json(&cache).is_ok() { JNI_TRUE } else { JNI_FALSE }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeStartWineBridge(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2118,7 +2142,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeStopWineBridge(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeStopWineBridge(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2129,7 +2153,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeWineBridgeLastError(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeWineBridgeLastError(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2141,7 +2165,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetAppOwnershipTicket(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetAppOwnershipTicket(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2160,7 +2184,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetLicenseList(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetLicenseList(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2193,7 +2217,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetFriendsList(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetFriendsList(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2217,7 +2241,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetFriendPersonas(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetFriendPersonas(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2257,7 +2281,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// Every known relationship as `[{"sid","rel"}]` (EFriendRelationship values) — the roster's
 /// friend / incoming-invite / outgoing-invite buckets. Cheap: a cached map, no network.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetFriendRelationships(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetFriendRelationships(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2276,7 +2300,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetSelfPersona(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetSelfPersona(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2300,7 +2324,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSendFriendMessage(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSendFriendMessage(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2341,7 +2365,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetRecentMessages(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetRecentMessages(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2383,7 +2407,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeDrainFriendMessages(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeDrainFriendMessages(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2409,7 +2433,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSendChatImage(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSendChatImage(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2484,7 +2508,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 
 /// Blocking typing notification (`FriendMessages.SendMessage`, chat_entry_type 2).
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSendFriendTyping(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSendFriendTyping(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2515,7 +2539,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// Fire-and-forget `CMsgClientAddFriend` — by SteamID64 (`steam_id` != 0) or by account name /
 /// e-mail. The verdict arrives as `CMsgClientAddFriendResponse` (EMsg 792) on the firehose.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeAddFriend(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeAddFriend(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2535,7 +2559,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 
 /// Fire-and-forget `CMsgClientRemoveFriend` (remove / decline / cancel an invite).
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeRemoveFriend(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRemoveFriend(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2553,7 +2577,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 
 /// Blocking friend profile lookup (`CMsgClientFriendProfileInfo`); JSON or null.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetFriendProfileInfo(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetFriendProfileInfo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2592,7 +2616,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 
 /// Blocking `UserAccount.CreateFriendInviteToken#1`; the raw invite token or null.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCreateFriendInviteToken(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCreateFriendInviteToken(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2625,7 +2649,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// renewal) for the community `steamLoginSecure` cookie (chat image upload, user search). The
 /// refresh token only travels to Steam; it is never logged.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGenerateWebAccessToken(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGenerateWebAccessToken(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2678,7 +2702,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetPersonaState(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetPersonaState(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2690,7 +2714,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetPersonaName(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetPersonaName(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2712,7 +2736,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeRequestUserPersona(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRequestUserPersona(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2723,7 +2747,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeRequestFriendPersonas(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRequestFriendPersonas(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2750,7 +2774,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeNotifyGamesPlayed(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeNotifyGamesPlayed(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2829,7 +2853,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// Blocking `Player.SetRichPresence#1` for [app_id] with the key/values in [kv_json] (a JSON
 /// object of strings; an empty object clears the presence). True when Steam acknowledged.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetRichPresence(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetRichPresence(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2871,7 +2895,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeKickPlayingSession(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeKickPlayingSession(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2887,7 +2911,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeStoreUserStats(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeStoreUserStats(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2930,7 +2954,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetStateObserver(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetStateObserver(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2951,7 +2975,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetLibraryObserver(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetLibraryObserver(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -2972,7 +2996,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeRenewRefreshToken(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRenewRefreshToken(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3042,7 +3066,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeStartLoginWithCredentials(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeStartLoginWithCredentials(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3376,7 +3400,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeStartLoginWithQr(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeStartLoginWithQr(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3499,7 +3523,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCancelLogin(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCancelLogin(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3510,7 +3534,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeLogonWithRefreshToken(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeLogonWithRefreshToken(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3540,7 +3564,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativePrepareApp(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativePrepareApp(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3595,7 +3619,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeDownloadApp(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeDownloadApp(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3852,7 +3876,7 @@ fn dispatch_download_progress(
 /// decrypts `depots/<id>/encryptedmanifests/<branch>/gid` (AES-256-ECB, PKCS7) into the manifest id.
 /// The password itself is never logged.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCheckAppBetaPassword(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCheckAppBetaPassword(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3905,7 +3929,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// `{"uncompressed":u64,"compressed":u64,"disk":u64,"files":n}` or null (not logged on, request
 /// code refused, CDN failure). Blocking; call off the main thread.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeFetchManifestSizes(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeFetchManifestSizes(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -3988,7 +4012,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSetCdnPreference(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSetCdnPreference(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4006,7 +4030,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCancelDownload(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCancelDownload(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4017,7 +4041,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeRequestEncryptedAppTicket(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRequestEncryptedAppTicket(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4072,7 +4096,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetUserStatsSchema(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetUserStatsSchema(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4096,7 +4120,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetUserStatsFull(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetUserStatsFull(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4127,7 +4151,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetUserStatsJson(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetUserStatsJson(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4172,7 +4196,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// (1 = OK), 0 when no response arrived in `timeout_ms` (or the session is not logged on). Stat ids
 /// the server refused are logged under `LUDASHI_STEAM_ACHV`.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeStoreUserStatsBlocking(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeStoreUserStatsBlocking(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4241,7 +4265,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetItemDefArchive(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetItemDefArchive(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4270,7 +4294,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetSubscribedWorkshopItems(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetSubscribedWorkshopItems(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4325,7 +4349,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeDownloadWorkshopItem(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeDownloadWorkshopItem(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4387,7 +4411,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetCloudFileList(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetCloudFileList(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4430,7 +4454,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetCloudUserQuota(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetCloudUserQuota(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4462,7 +4486,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetCloudDownloadInfo(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetCloudDownloadInfo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4512,7 +4536,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCloudBeginUploadBatch(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCloudBeginUploadBatch(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4562,7 +4586,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCloudBeginFileUpload(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCloudBeginFileUpload(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4631,7 +4655,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCloudCommitFileUpload(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCloudCommitFileUpload(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4680,7 +4704,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeCloudCompleteUploadBatch(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeCloudCompleteUploadBatch(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4709,7 +4733,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetPicsChangesSince(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetPicsChangesSince(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4750,7 +4774,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetPicsAppInfo(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetPicsAppInfo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4801,7 +4825,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetPicsAccessTokens(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetPicsAccessTokens(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4856,7 +4880,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetPicsAppProductInfo(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetPicsAppProductInfo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4889,6 +4913,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
     };
     handle.core.library().ingest_app_pics_response(&response);
     let mut apps = Vec::new();
+    for id in &response.unknown_appids { apps.push(json!({"appid": id, "unknown": true})); }
     for app in response.apps {
         if app.buffer.is_empty() {
             continue;
@@ -4911,7 +4936,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetPicsPackageInfo(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetPicsPackageInfo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -4948,6 +4973,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
     };
     handle.core.library().ingest_package_pics_response(&response);
     let mut packages = Vec::new();
+    for id in &response.unknown_packageids { packages.push(json!({"packageid": id, "unknown": true})); }
     for package in response.packages {
         if package.buffer.is_empty() {
             continue;
@@ -4984,7 +5010,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetFamilyGroup(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetFamilyGroup(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5017,7 +5043,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetOwnedGames(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetOwnedGames(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5230,7 +5256,7 @@ fn recently_played_games(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetSteamLevels(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetSteamLevels(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5278,7 +5304,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// Slots with nothing equipped come back as JSON null. Equipped items are public profile
 /// decoration, so this resolves for friends as well as for the signed-in user.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetEquippedProfileItems(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetEquippedProfileItems(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5308,7 +5334,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 /// Blocking `Player.GetFavoriteBadge#1` for any SteamID64; JSON, `null` when no badge is
 /// showcased, or null when the request never landed.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetFavoriteBadge(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetFavoriteBadge(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5332,7 +5358,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 ///
 /// Empty for an account whose game details are private.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetRecentlyPlayedGames(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetRecentlyPlayedGames(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5363,7 +5389,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeGetPlayerProfile(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeGetPlayerProfile(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5518,7 +5544,7 @@ fn await_license_visibility(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeRequestFreeLicense(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeRequestFreeLicense(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5598,7 +5624,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSignalAppLaunchIntent(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSignalAppLaunchIntent(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -5641,7 +5667,7 @@ pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamS
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_ludashisteam_session_LudashiSteamSession_nativeSignalAppExitSyncDone(
+pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_LudashiSteamSession_nativeSignalAppExitSyncDone(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,

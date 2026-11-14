@@ -138,7 +138,7 @@ private fun Sidebar(state: ModernSidebarController) {
                 if (state.opened && com.winlator.cmod.vpn.ui.VpnRoomsEntry.hasActiveRoom()) RailButton(state.selected == R.id.LLSubRooms, { state.select(R.id.LLSubRooms) }, cellSize) {
                     Icon(painterResource(R.drawable.vpn_ic_rooms), "Rooms", Modifier.size(23.dp))
                 }
-                if (com.winlator.cmod.ludashisteam.LudashiSteamFeature.ENABLED && com.winlator.cmod.ludashisteam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
+                if (com.winlator.cmod.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
                     Icon(Icons.Outlined.People, stringResource(R.string.steam_friends))
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = dividerColor())
@@ -164,7 +164,7 @@ private fun Sidebar(state: ModernSidebarController) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val revision = state.revision
-                    if (panel == -310) { if (state.opened) com.winlator.cmod.ludashisteam.SteamFriendsScreen() } else if ((panel == R.id.LLSubTaskManager || panel == R.id.LLSubRooms) && source != null) {
+                    if (panel == -310) { if (state.opened) com.winlator.cmod.steam.SteamFriendsScreen() } else if ((panel == R.id.LLSubTaskManager || panel == R.id.LLSubRooms) && source != null) {
                         TaskManagerPanel(source, true)
                     } else {
                         Text(stringResource(section.label),
@@ -298,23 +298,31 @@ private fun LegacyFields(group: ViewGroup, revision: Int, active: Boolean, refre
                 if (adapter != null && adapter.count > 0) {
                     var expanded by remember(view) { mutableStateOf(false) }
                     val options = (0 until adapter.count).map { adapter.getItem(it).toString() }
-                    Box {
-                        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth(), shape = WinZShapes.Small, enabled = view.isEnabled) {
-                            Text(options.getOrElse(view.selectedItemPosition) { options.first() }, Modifier.weight(1f))
-                            Icon(Icons.Outlined.KeyboardArrowDown, null)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            OutlinedButton({ expanded = true }, Modifier.fillMaxWidth(), shape = WinZShapes.Small, enabled = view.isEnabled) {
+                                Text(options.getOrElse(view.selectedItemPosition) { options.first() }, Modifier.weight(1f))
+                                Icon(Icons.Outlined.KeyboardArrowDown, null)
+                            }
+                            DropdownMenu(expanded, { expanded = false }) {
+                                options.forEachIndexed { index, text ->
+                                    DropdownMenuItem(text = { Text(text) }, onClick = {
+                                        expanded = false
+                                        if (index != view.selectedItemPosition) {
+                                            view.setSelection(index, false)
+                                            // A hidden Spinner never lays itself out, so dispatch its real binding
+                                            // explicitly. The binding remains responsible for saving and applying.
+                                            view.onItemSelectedListener?.onItemSelected(view, null, index, adapter.getItemId(index))
+                                            refresh()
+                                        }
+                                    })
+                                }
+                            }
                         }
-                        DropdownMenu(expanded, { expanded = false }) {
-                            options.forEachIndexed { index, text ->
-                                DropdownMenuItem(text = { Text(text) }, onClick = {
-                                    expanded = false
-                                    if (index != view.selectedItemPosition) {
-                                        view.setSelection(index, false)
-                                        // A hidden Spinner never lays itself out, so dispatch its real binding
-                                        // explicitly. The binding remains responsible for saving and applying.
-                                        view.onItemSelectedListener?.onItemSelected(view, null, index, adapter.getItemId(index))
-                                        refresh()
-                                    }
-                                })
+                        if (view.id == R.id.SPInputControlsProfile) {
+                            val edit = sidebar?.activity?.findViewById<View>(R.id.BTInputControlsSettings)
+                            IconButton(enabled = edit?.isEnabled == true, onClick = { edit?.performClick(); refresh() }) {
+                                Icon(Icons.Outlined.Settings, uiStr(R.string.controls_editor))
                             }
                         }
                     }

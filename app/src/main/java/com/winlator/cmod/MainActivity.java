@@ -102,6 +102,12 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        com.winlator.cmod.stores.StoreSessions.resumeForLibrary();
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
 
@@ -370,7 +376,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     public boolean onOptionsItemSelected(MenuItem menuItem) {
         if (menuItem.getItemId() == android.R.id.home) {
             Fragment current = getSupportFragmentManager().findFragmentById(R.id.FLFragmentContainer);
-            if (current instanceof com.winlator.cmod.ludashisteam.SteamGameDetailFragment
+            if (current instanceof com.winlator.cmod.steam.SteamGameDetailFragment
                     || current instanceof GameDetailFragment
                     || current instanceof ContainerOverviewFragment
                     || current instanceof ContainerDetailFragment
@@ -404,8 +410,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
         switch (item.getItemId()) {
             case R.id.main_menu_steam:
-                if (com.winlator.cmod.ludashisteam.LudashiSteamFeature.ENABLED)
-                    com.winlator.cmod.ludashisteam.SteamLibrary.showMenu(this);
+                com.winlator.cmod.steam.SteamLibrary.showMenu(this);
                 break;
             case R.id.main_menu_shortcuts:
                 show(new ShortcutsFragment(), false);
