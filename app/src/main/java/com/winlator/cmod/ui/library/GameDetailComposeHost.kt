@@ -74,18 +74,6 @@ object GameDetailComposeHost {
             } }
         }
     @JvmStatic
-    fun createSteam(context: Context, title: String, artwork: String?, id: Int, callbacks: GameDetailCallbacks): ComposeView =
-        ComposeView(context).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { WinZTheme {
-                val revision = com.winlator.cmod.steam.SteamGames.version
-                val shortcut by produceState<Shortcut?>(null, id, revision) {
-                    value = withContext(Dispatchers.IO) { com.winlator.cmod.steam.SteamGames.shortcut(context, id) }
-                }
-                GameDetailScreen(title, "Steam", artwork, null, context.getSharedPreferences("steam-settings", 0).getBoolean("favorite-$id", false), shortcut, callbacks, id)
-            } }
-        }
-    @JvmStatic
     fun create(context: Context, title: String, subtitle: String, artworkPath: String?, fallback: Bitmap?, favorite: Boolean, shortcut: Shortcut, callbacks: GameDetailCallbacks): ComposeView {
         applyAppFullscreen(context as? MainActivity)
         return ComposeView(context).apply {

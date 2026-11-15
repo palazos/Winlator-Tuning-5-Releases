@@ -311,26 +311,6 @@ void NativeScreen::MutateDrawable(Drawable* drawable, const void* callback, void
         catch (...) { restore(); throw; }
         restore();
     }
-    if (image->Revision() != before) DrawableChanged(drawable);
-}
-void NativeScreen::MutateDrawable(Drawable* drawable, const void* callback, void (*write)(const void*)) {
-    auto* image = static_cast<NativeDrawable*>(drawable);
-    const u64 before = image->Revision();
-    {
-        std::unique_lock lock(state);
-        for (auto& entry : latest.entries)
-            if (entry.drawable.get() == image) entry.pixels.reset();
-        // Restore a valid snapshot even if validation/allocation throws.
-        auto restore = [&] {
-            for (auto& entry : latest.entries) if (entry.drawable.get() == image) {
-                entry.pixels = image->Pixels();
-                entry.revision = image->Revision();
-            }
-        };
-        try { write(callback); }
-        catch (...) { restore(); throw; }
-        restore();
-    }
     StartupDrawableUpdated(drawable);
     if (image->Revision() != before) {
         const bool firstContent = image->PublishContent();

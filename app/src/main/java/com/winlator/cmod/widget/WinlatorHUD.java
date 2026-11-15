@@ -990,13 +990,6 @@ public class WinlatorHUD extends View {
         canvas.drawText(generatedFpsText, x + pVal.measureText(strFps), y, pGenerated);
     }
 
-    private void drawFps(Canvas canvas, float x, float y) {
-        canvas.drawText(strFps, x, y, pVal);
-        pGenerated.set(pVal);
-        pGenerated.setColor(Color.rgb(176, 255, 176));
-        canvas.drawText(generatedFpsText, x + pVal.measureText(strFps), y, pGenerated);
-    }
-
     private float drawSep(Canvas canvas, float x, float baseline) {
         canvas.drawText(" | ", x, baseline, pSep);
         return wSep;
