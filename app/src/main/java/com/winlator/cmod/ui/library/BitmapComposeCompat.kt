@@ -94,7 +94,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.MainActivity
-import com.winlator.cmod.steam.SteamActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.vpn.ui.VpnRoomsTopIcon
 import kotlinx.coroutines.Dispatchers
@@ -170,34 +169,15 @@ internal fun LibraryRoot(
             ) {
                 LibraryAddGamesChoice("Stores", Icons.Outlined.Storefront) {
                     showAddGames.value = false
-                    activity?.startActivity(Intent(activity, SteamActivity::class.java).putExtra("steam_tab", 0))
-                }
-                LibraryAddGamesChoice("File Manager", Icons.Outlined.FolderOpen) {
-                    showAddGames.value = false
-                    activity?.navigateToMainDestination(R.id.main_menu_file_manager)
-                }
-            }
-        }
-    }
-
-    if (showAddGames.value) {
-        ModalBottomSheet(
-            onDismissRequest = { showAddGames.value = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = null
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                LibraryAddGamesChoice("Stores", Icons.Outlined.Storefront) {
-                    showAddGames.value = false
                     activity?.startActivity(Intent(activity, com.winlator.cmod.steam.StoresActivity::class.java))
                 }
                 LibraryAddGamesChoice("File Manager", Icons.Outlined.FolderOpen) {
                     showAddGames.value = false
                     activity?.navigateToMainDestination(R.id.main_menu_file_manager)
+                }
+                LibraryAddGamesChoice(uiStr(R.string.scan_games), Icons.Outlined.Search) {
+                    showAddGames.value = false
+                    cb.onScanGames()
                 }
             }
         }
@@ -254,15 +234,11 @@ internal fun LibraryRoot(
                 }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Row(
-                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        LibraryEmptyAction(Modifier.weight(1f), Icons.Outlined.Add, uiStr(R.string.ui_add_games)) {
-                            showAddGames.value = true
-                        }
-                        LibraryEmptyAction(Modifier.weight(1f), Icons.Outlined.Search, "Scan games") { cb.onScanGames() }
-                    }
+                    LibraryEmptyAction(
+                        Modifier.widthIn(max = 254.dp).fillMaxWidth(),
+                        Icons.Outlined.Add,
+                        uiStr(R.string.ui_add_games)
+                    ) { showAddGames.value = true }
                 }
             }
         } else {

@@ -65,9 +65,25 @@ public class FileManagerController {
     // A folder another screen asked to show (the game page's "Open saves folder"); taken by the
     // next refresh, i.e. when the File Manager tab is shown.
     private static volatile File pendingOpenDir;
+    // Set while Scan games is using this screen to choose a folder. The system document picker
+    // refuses the storage root and SD cards on Android 11+, so the choice happens here instead.
+    private static volatile Consumer<File> pendingFolderSelection;
 
     public static void requestOpen(File dir) {
         pendingOpenDir = dir;
+    }
+
+    public static void requestSelectFolder(File dir, Consumer<File> onSelected) {
+        if (dir != null && dir.isDirectory()) pendingOpenDir = dir;
+        pendingFolderSelection = onSelected;
+    }
+
+    public static void cancelFolderSelection() {
+        pendingFolderSelection = null;
+    }
+
+    public static boolean isSelectingFolder() {
+        return pendingFolderSelection != null;
     }
 
     private interface ContainerAction {
@@ -173,7 +189,22 @@ public class FileManagerController {
             public void onPasteClick() {
                 startPasteOperation();
             }
+
+            @Override
+            public void onSelectCurrentFolder() {
+                selectCurrentFolder();
+            }
         };
+    }
+
+    private void selectCurrentFolder() {
+        Consumer<File> callback = pendingFolderSelection;
+        if (callback == null) return;
+        if (currentDir == null || !currentDir.isDirectory() || !currentDir.canRead()) {
+            WinToast.show(activity, UiStrings.get(R.string.ui_storage_is_not_accessible), Toast.LENGTH_SHORT);
+            return;
+        }
+        callback.accept(currentDir);
     }
 
     // Rebuilds the whole screen state from the current Java-side fields and pushes it into the
@@ -181,6 +212,10 @@ public class FileManagerController {
     // or external-storage state ends by calling this instead of touching individual Views.
     private void pushState() {
         if (!active || currentDir == null) return;
+        if (activity.getSupportActionBar() != null) {
+            activity.getSupportActionBar().setTitle(pendingFolderSelection != null
+                    ? R.string.scan_games_pick_folder : R.string.ui_file_manager);
+        }
         modelSink.accept(buildModel());
     }
 
@@ -228,7 +263,8 @@ public class FileManagerController {
                 buildDriveOptions(),
                 storageUsedText,
                 storagePercent,
-                clipboardFile != null
+                clipboardFile != null,
+                pendingFolderSelection != null
         );
     }
 

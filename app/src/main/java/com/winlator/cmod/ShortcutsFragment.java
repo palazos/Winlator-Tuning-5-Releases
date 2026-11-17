@@ -51,7 +51,7 @@ import com.winlator.cmod.ui.shortcut.ShortcutSettingsComposeDialog;
 import com.winlator.cmod.core.ExeIconExtractor;
 import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.games.ScanGamesController;
-import com.winlator.cmod.games.TreeUriResolver;
+import com.winlator.cmod.ui.filemanager.FileManagerController;
 import com.winlator.cmod.ui.library.LibraryCallbacks;
 import com.winlator.cmod.vpn.core.VpnFeature;
 import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
@@ -157,7 +157,6 @@ public class ShortcutsFragment extends Fragment {
     private ActivityResultLauncher<String> shortcutImportLauncher;
     private ActivityResultLauncher<String> iconPickerLauncher;
     private ActivityResultLauncher<String> contentPickerLauncher;
-    private ActivityResultLauncher<Uri> gameFolderPickerLauncher;
     private com.winlator.cmod.core.Callback<Uri> pendingContentPickerCallback;
 
     public static final int IMPORT_SHORTCUT = 1005;
@@ -180,34 +179,6 @@ public class ShortcutsFragment extends Fragment {
             pendingContentPickerCallback = null;
             if (cb != null) cb.call(uri);
         });
-        gameFolderPickerLauncher = registerForActivityResult(
-                new ActivityResultContracts.OpenDocumentTree(),
-                uri -> {
-                    if (uri == null) return;
-                    if (getActivity() == null || !isAdded()) return;
-                    try {
-                        requireContext().getContentResolver().takePersistableUriPermission(
-                                uri,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    } catch (Exception ignored) {}
-                    File folder = TreeUriResolver.resolveToFile(requireContext(), uri);
-                    if (folder == null) {
-                        Toast.makeText(getContext(),
-                                "This folder isn't reachable as a regular path. Pick one on internal storage or an SD card.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (preferences != null) {
-                        preferences.edit()
-                                .putString("games_root_uri", uri.toString())
-                                .putString("games_root_path", folder.getAbsolutePath())
-                                .apply();
-                    }
-                    // Fresh load so the picker always sees the current container list.
-                    manager = new ContainerManager(requireActivity());
-                    new ScanGamesController(requireActivity(), manager, this::loadShortcutsList)
-                            .startWithFolder(folder);
-                });
     }
 
     public void pickContentArchive(com.winlator.cmod.core.Callback<Uri> callback) {
@@ -397,23 +368,29 @@ public class ShortcutsFragment extends Fragment {
         return super.onOptionsItemSelected(item);
     }
 
-    /**
-     * Opens the system folder picker (SAF) that kicks off the "Scan games"
-     * flow directly from Library, same as at the start of this feature.
-     */
     public boolean hasShortcuts() {
         return !allShortcuts.isEmpty();
     }
 
     public void launchScanGames() {
-        Uri lastUri = null;
+        MainActivity activity = (MainActivity) requireActivity();
+        File initial = null;
         if (preferences != null) {
-            String stored = preferences.getString("games_root_uri", null);
+            String stored = preferences.getString("games_root_path", null);
             if (stored != null) {
-                try { lastUri = Uri.parse(stored); } catch (Exception ignored) {}
+                File candidate = new File(stored);
+                if (candidate.isDirectory()) initial = candidate;
             }
         }
-        gameFolderPickerLauncher.launch(lastUri);
+        // The system folder picker greys out storage roots and SD cards from Android 11 on.
+        // This screen can open them once storage permission is granted.
+        FileManagerController.requestSelectFolder(initial, folder -> {
+            ContainerManager containers = new ContainerManager(activity);
+            new ScanGamesController(activity, containers, () ->
+                    activity.navigateToMainDestination(R.id.main_menu_shortcuts)
+            ).startWithFolder(folder);
+        });
+        activity.navigateToMainDestination(R.id.main_menu_file_manager);
     }
 
     public void confirmRemoveAllShortcuts() {

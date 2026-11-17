@@ -38,6 +38,8 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,7 +143,8 @@ data class FileManagerModel(
     val driveOptions: List<DriveOptionUiModel>,
     val storageUsedText: String,
     val storagePercent: Int,
-    val pasteVisible: Boolean
+    val pasteVisible: Boolean,
+    val selectingFolder: Boolean = false
 )
 
 interface FileManagerCallbacks {
@@ -156,6 +159,7 @@ interface FileManagerCallbacks {
     fun onRenameFile(path: String)
     fun onDeleteFile(path: String)
     fun onPasteClick()
+    fun onSelectCurrentFolder()
 }
 
 // Reserved DriveOptionUiModel id for the "Add External Storage / Scan again" row — it triggers a
@@ -173,7 +177,11 @@ internal fun FileManagerScreen(model: FileManagerModel, callbacks: FileManagerCa
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (landscape) {
-            LandscapeMainNavigation(activity, 0, uiStr(R.string.ui_file_manager))
+            LandscapeMainNavigation(
+                activity,
+                0,
+                uiStr(if (model.selectingFolder) R.string.scan_games_pick_folder else R.string.ui_file_manager)
+            )
         } else {
             // The existing MainActivity toolbar owns portrait navigation.
         }
@@ -231,6 +239,7 @@ internal fun FileManagerScreen(model: FileManagerModel, callbacks: FileManagerCa
         // In portrait MainShell's bottom nav floats over this tab; keep the paste button and the
         // last rows above it (File Manager used to be a detail screen in portrait, without the nav).
         val navClearance = 0.dp
+        val selectBar = if (model.selectingFolder) 72.dp else 0.dp
         Box(Modifier.weight(1f)) {
             if (model.entries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -241,7 +250,7 @@ internal fun FileManagerScreen(model: FileManagerModel, callbacks: FileManagerCa
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 92.dp + navClearance)
+                    contentPadding = PaddingValues(bottom = 92.dp + navClearance + selectBar)
                 ) {
                     items(model.entries, key = { it.path }) { entry ->
                         FileRow(entry = entry, callbacks = callbacks)
@@ -258,11 +267,27 @@ internal fun FileManagerScreen(model: FileManagerModel, callbacks: FileManagerCa
                     onClick = callbacks::onPasteClick,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 18.dp + navClearance),
+                        .padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 18.dp + navClearance + selectBar),
                     containerColor = controlAccentColor(),
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
                     Icon(Icons.Outlined.ContentPaste, uiStr(R.string.ui_paste))
+                }
+            }
+            if (model.selectingFolder) {
+                Button(
+                    onClick = callbacks::onSelectCurrentFolder,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    shape = WinZShapes.Medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = controlAccentColor(),
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Text(uiStr(R.string.scan_games_select_folder), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

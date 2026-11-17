@@ -23,8 +23,13 @@ public class FileManagerFragment extends Fragment {
         if (location != null) controller.openAt(location.getString("start_path"), location.getString("drive_root"));
         controller.setActive(true);
         controller.refresh();
-        if (activity.getSupportActionBar() != null) activity.getSupportActionBar().setTitle(R.string.ui_file_manager);
         return FileManagerFragmentHost.create(activity, controller, state);
+    }
+    @Override public void onDestroy() {
+        if (getActivity() != null && !requireActivity().isChangingConfigurations()) {
+            FileManagerController.cancelFolderSelection();
+        }
+        super.onDestroy();
     }
     @Override public void onResume() {
         super.onResume();
