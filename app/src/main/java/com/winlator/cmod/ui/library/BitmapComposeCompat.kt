@@ -64,7 +64,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -112,7 +117,8 @@ internal fun LibraryRoot(
     selectedShortcutPath: MutableState<String?>,
     cb: LibraryCallbacks,
     showAddGames: MutableState<Boolean>,
-    steamFilterAvailable: Boolean
+    steamFilterAvailable: Boolean,
+    onQueryChange: (String) -> Unit
 ) {
     var filterName by rememberSaveable { mutableStateOf(LibraryFilter.All.name) }
     val selectedFilter = LibraryFilter.valueOf(filterName)
@@ -196,7 +202,8 @@ internal fun LibraryRoot(
                     onArtwork = true,
                     onAddGames = { showAddGames.value = true },
                     onGridViewChanged = cb::onGridViewChanged,
-                    onScanGames = cb::onScanGames,
+                    query = query,
+                    onQueryChange = onQueryChange,
                     onRemoveAllShortcuts = cb::onRemoveAllShortcuts
                 )
                 Spacer(Modifier.height(7.dp))
@@ -218,7 +225,8 @@ internal fun LibraryRoot(
                 onArtwork = false,
                 onAddGames = { showAddGames.value = true },
                 onGridViewChanged = cb::onGridViewChanged,
-                onScanGames = cb::onScanGames,
+                query = query,
+                onQueryChange = onQueryChange,
                 onRemoveAllShortcuts = cb::onRemoveAllShortcuts
             )
             Spacer(Modifier.height(7.dp))
@@ -264,22 +272,53 @@ private fun LibraryLandscapeHeader(
     onArtwork: Boolean,
     onAddGames: () -> Unit,
     onGridViewChanged: (Boolean) -> Unit,
-    onScanGames: () -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
     onRemoveAllShortcuts: () -> Unit
 ) {
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val searchOpen = searching || query.isNotBlank()
+    val fieldColor = if (onArtwork) Color.White else MaterialTheme.colorScheme.onBackground
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            uiStr(R.string.library),
-            color = if (onArtwork) Color.White else MaterialTheme.colorScheme.onBackground,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(Modifier.weight(1f))
+        if (searchOpen) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                singleLine = true,
+                placeholder = { Text(uiStr(R.string.ui_search_games), color = fieldColor.copy(alpha = 0.6f)) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = fieldColor),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = fieldColor.copy(alpha = 0.7f),
+                    unfocusedBorderColor = fieldColor.copy(alpha = 0.35f),
+                    cursorColor = fieldColor,
+                    focusedTextColor = fieldColor,
+                    unfocusedTextColor = fieldColor
+                )
+            )
+        } else {
+            Text(
+                uiStr(R.string.library),
+                color = fieldColor,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.weight(1f))
+        }
         LibraryTopIcon(if (grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, false) {
             onGridViewChanged(!grid)
         }
         LibraryTopIcon(Icons.Outlined.Add, false, onAddGames)
-        LibraryTopIcon(Icons.Outlined.Search, false) { onScanGames() }
+        LibraryTopIcon(Icons.Outlined.Search, searchOpen) {
+            if (searchOpen) {
+                searching = false
+                onQueryChange("")
+            } else {
+                searching = true
+            }
+        }
         LibraryTopIcon(Icons.Outlined.DeleteOutline, false) { onRemoveAllShortcuts() }
         VpnRoomsTopIcon()
         LibraryTopIcon(Icons.Outlined.Home, true) {}
