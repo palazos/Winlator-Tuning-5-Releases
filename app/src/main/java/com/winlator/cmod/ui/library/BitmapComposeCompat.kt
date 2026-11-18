@@ -524,6 +524,7 @@ internal fun CompactArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
                 PlayCompat(item, cb, false)
                 MenuButtonCompat(item, cb, false)
             }
+            Box(Modifier.align(Alignment.TopEnd)) { StoreOriginMark(item) }
         }
     }
 }
@@ -548,7 +549,10 @@ internal fun CoverArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
                 Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 LibraryStoreLabel(item, true)
             }
-            Box(Modifier.align(Alignment.TopEnd)) { MenuButtonCompat(item, cb, true) }
+            Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
+                StoreOriginMark(item)
+                MenuButtonCompat(item, cb, true)
+            }
             Box(Modifier.align(Alignment.BottomEnd).padding(9.dp)) { PlayCompat(item, cb, true) }
         }
     }
@@ -602,6 +606,17 @@ private fun ArtworkCompat(path: String?, fallback: Bitmap?, modifier: Modifier) 
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
     else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
+}
+
+@Composable
+internal fun StoreOriginMark(item: LibraryItem) {
+    if (!isInstalledLibraryItem(item)) return
+    val icon = when {
+        item.shortcutPath.startsWith("steam://") || item.steamAppId != null -> R.drawable.ic_steam
+        item.shortcutPath.startsWith("gog://") -> R.drawable.ic_gog
+        else -> com.winlator.cmod.stores.LudashiStore.fromPath(item.shortcutPath)?.icon ?: return
+    }
+    Icon(painterResource(icon), null, Modifier.padding(8.dp).size(22.dp), tint = Color.White)
 }
 
 @Composable
