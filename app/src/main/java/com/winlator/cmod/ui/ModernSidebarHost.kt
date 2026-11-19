@@ -88,7 +88,7 @@ class ModernSidebarController internal constructor(internal val activity: XServe
     fun onClosed() { opened = false; activity.cancelSidebarRuntimeStatus() }
     fun onOpened(isPaused: Boolean) {
         opened = true; paused = isPaused
-        if (selected == R.id.LLSubRooms && !com.winlator.cmod.vpn.ui.VpnRoomsEntry.hasActiveRoom()) selected = R.id.LLSubFPS
+        if (selected == R.id.LLSubRooms && !com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) selected = R.id.LLSubFPS
         select(selected)
     }
     internal fun pause() { activity.findViewById<View>(R.id.BTItemPause)?.performClick(); paused = !paused }
@@ -135,8 +135,8 @@ private fun Sidebar(state: ModernSidebarController) {
                         Icon(painterResource(section.icon), stringResource(section.label), Modifier.size(23.dp))
                     }
                 }
-                if (state.opened && com.winlator.cmod.vpn.ui.VpnRoomsEntry.hasActiveRoom()) RailButton(state.selected == R.id.LLSubRooms, { state.select(R.id.LLSubRooms) }, cellSize) {
-                    Icon(painterResource(R.drawable.vpn_ic_rooms), "Rooms", Modifier.size(23.dp))
+                if (state.opened && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) RailButton(state.selected == R.id.LLSubRooms, { state.select(R.id.LLSubRooms) }, cellSize) {
+                    Icon(Icons.Outlined.Groups, "Rooms", Modifier.size(23.dp))
                 }
                 if (com.winlator.cmod.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
                     Icon(Icons.Outlined.People, stringResource(R.string.steam_friends))

@@ -100,7 +100,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
-import com.winlator.cmod.vpn.ui.VpnRoomsTopIcon
+import com.winlator.cmod.modules.ui.ModuleLibraryToolbarIcons
+import com.winlator.cmod.modules.ui.TuningModulesTopIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -320,7 +321,8 @@ private fun LibraryLandscapeHeader(
             }
         }
         LibraryTopIcon(Icons.Outlined.DeleteOutline, false) { onRemoveAllShortcuts() }
-        VpnRoomsTopIcon()
+        TuningModulesTopIcon()
+        ModuleLibraryToolbarIcons()
         LibraryTopIcon(Icons.Outlined.Home, true) {}
         LibraryTopIcon(Icons.Outlined.Dns, false) { activity?.navigateToMainDestination(R.id.main_menu_containers) }
         LibraryTopIcon(Icons.Outlined.SportsEsports, false) { activity?.navigateToMainDestination(R.id.main_menu_input_controls) }

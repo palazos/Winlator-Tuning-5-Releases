@@ -23,5 +23,12 @@ app/src/main/assets/proton-*.tar.zst*
 app/src/main/assets/vpn/vpn_broker.properties
 app/src/main/assets/vpn/vpn_broker_ca.crt
 
+# Built by vpn.gradle (on-demand Tuning Module package)
+app/src/main/assets/tuning-modules/vpn-module.zip
+app/src/main/assets/tuning-modules/module-vpn.json.bak
+
+# Per-module Gradle outputs
+modules/**/build/
+
 **/target/
 .kotlin/

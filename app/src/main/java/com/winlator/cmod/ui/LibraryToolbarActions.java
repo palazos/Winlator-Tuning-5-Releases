@@ -13,7 +13,8 @@ import androidx.fragment.app.Fragment;
 import com.winlator.cmod.MainActivity;
 import com.winlator.cmod.R;
 import com.winlator.cmod.ShortcutsFragment;
-import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
+import com.winlator.cmod.modules.ui.TuningModulesEntry;
+import com.winlator.cmod.modules.runtime.VpnBridge;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +30,8 @@ public final class LibraryToolbarActions {
             MENU_SEARCH,
             MENU_FILE_MANAGER,
             MENU_VIEW_MODE,
-            VpnRoomsEntry.MENU_ID,
+            TuningModulesEntry.MENU_ID,
+            VpnBridge.MENU_ID,
             MENU_MORE
     };
 
@@ -91,7 +93,7 @@ public final class LibraryToolbarActions {
         for (int wantedId : DESIRED_ORDER) {
             View match = findActionView(actionMenu, wantedId);
             if (match == null) {
-                if (wantedId == VpnRoomsEntry.MENU_ID) continue;
+                if (wantedId == VpnBridge.MENU_ID || wantedId == TuningModulesEntry.MENU_ID) continue;
                 return;
             }
             targetViews.add(match);

@@ -1351,7 +1351,7 @@
                         android:background="@drawable/sidebar_action"
                         android:contentDescription="Copy room code"
                         android:padding="8dp"
-                        android:src="@drawable/vpn_ic_copy"
+                        android:src="@drawable/ic_content_copy"
                         android:visibility="gone" />
                 </LinearLayout>
                 <TextView

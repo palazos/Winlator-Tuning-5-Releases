@@ -53,8 +53,6 @@ import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.games.ScanGamesController;
 import com.winlator.cmod.ui.filemanager.FileManagerController;
 import com.winlator.cmod.ui.library.LibraryCallbacks;
-import com.winlator.cmod.vpn.core.VpnFeature;
-import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
 import com.winlator.cmod.ui.library.LibraryComposeBinding;
 import com.winlator.cmod.ui.library.LibraryComposeController;
 import com.winlator.cmod.ui.library.LibraryComposeHost;
@@ -305,10 +303,20 @@ public class ShortcutsFragment extends Fragment {
 
         // Scan games / Remove all live in the "More" popup: with every action in the
         // bar the portrait toolbar overflows and pushes the search icon out of view.
-        if (VpnFeature.ENABLED) {
-            MenuItem roomsItem = menu.add(0, VpnRoomsEntry.MENU_ID, 5, "Rooms");
-            roomsItem.setIcon(R.drawable.vpn_ic_rooms);
-            roomsItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        MenuItem modulesItem = menu.add(0, com.winlator.cmod.modules.ui.TuningModulesEntry.MENU_ID, 4, "Tuning Modules");
+        modulesItem.setIcon(R.drawable.ic_settings);
+        modulesItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+
+        int order = 5;
+        for (com.winlator.cmod.modules.UiContribution contribution :
+                com.winlator.cmod.modules.ModuleRegistry.contributionsFor(
+                        com.winlator.cmod.modules.ui.ModuleUiActions.SLOT_LIBRARY_TOOLBAR)) {
+            Integer menuId = com.winlator.cmod.modules.ui.ModuleUiActions.menuIdFor(contribution.getId());
+            String label = com.winlator.cmod.modules.ui.ModuleUiActions.labelFor(contribution.getId());
+            if (menuId == null || label == null) continue;
+            MenuItem contribItem = menu.add(0, menuId, order++, label);
+            contribItem.setIcon(R.drawable.ic_groups);
+            contribItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         }
 
         MainActivity activity = (MainActivity) requireActivity();
@@ -348,9 +356,18 @@ public class ShortcutsFragment extends Fragment {
             if (libraryController != null) libraryController.showAddGamesChooser();
             return true;
         }
-        if (item.getItemId() == VpnRoomsEntry.MENU_ID) {
-            VpnRoomsEntry.show(requireContext());
+        if (item.getItemId() == com.winlator.cmod.modules.ui.TuningModulesEntry.MENU_ID) {
+            com.winlator.cmod.modules.ui.TuningModulesEntry.show(requireContext());
             return true;
+        }
+        for (com.winlator.cmod.modules.UiContribution contribution :
+                com.winlator.cmod.modules.ModuleRegistry.contributionsFor(
+                        com.winlator.cmod.modules.ui.ModuleUiActions.SLOT_LIBRARY_TOOLBAR)) {
+            Integer menuId = com.winlator.cmod.modules.ui.ModuleUiActions.menuIdFor(contribution.getId());
+            if (menuId != null && item.getItemId() == menuId) {
+                com.winlator.cmod.modules.ui.ModuleUiActions.invoke(requireContext(), contribution.getId());
+                return true;
+            }
         }
         MainActivity activity = (MainActivity) requireActivity();
         if (item.getItemId() == MENU_LOCK_ORIENTATION) {

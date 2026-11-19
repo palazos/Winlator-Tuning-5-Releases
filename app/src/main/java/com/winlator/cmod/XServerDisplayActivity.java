@@ -96,8 +96,8 @@ import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
 import com.winlator.cmod.midi.MidiHandler;
 import com.winlator.cmod.midi.MidiManager;
-import com.winlator.cmod.vpn.ui.RoomsSidebar;
-import com.winlator.cmod.vpn.ui.VpnRoomsEntry;
+import com.winlator.cmod.vpn.api.VpnSidebarHandle;
+import com.winlator.cmod.modules.runtime.VpnBridge;
 import com.winlator.cmod.widget.FrameRating;
 import com.winlator.cmod.widget.SeekBar;
 import com.winlator.cmod.widget.WinlatorHUD;
@@ -192,7 +192,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private OnExtractFileListener onExtractFileListener;
     private WinHandler winHandler;
     private TaskManagerSidebar taskManagerSidebar;
-    private RoomsSidebar roomsSidebar;
+    private VpnSidebarHandle roomsSidebar;
     private com.winlator.cmod.ui.ModernSidebarController modernSidebar;
     private WineRequestHandler wineRequestHandler;
     private float globalCursorSpeed = 1.0f;
@@ -1112,7 +1112,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             moveTaskToBack(true);
             finish();
         } else {
-            AppUtils.restartApplication(getApplicationContext(), 0, !VpnRoomsEntry.keepsProcessAlive());
+            AppUtils.restartApplication(getApplicationContext(), 0, !VpnBridge.keepsProcessAlive());
         }
     }
 
@@ -2025,7 +2025,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private void refreshRoomsSidebarItem() {
         View item = findViewById(R.id.BTItemRooms);
         if (item == null) return;
-        boolean show = VpnRoomsEntry.hasActiveRoom();
+        boolean show = VpnBridge.hasActiveRoom();
         item.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show && activeSidebarItemId == R.id.BTItemRooms) {
             activeSidebarItemId = R.id.BTItemFPS;
@@ -2036,8 +2036,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private void startRoomsSidebar() {
         View panel = findViewById(R.id.LLSubRooms);
         if (panel == null) return;
-        if (roomsSidebar == null) roomsSidebar = new RoomsSidebar(this, panel);
-        roomsSidebar.start();
+        if (roomsSidebar == null) roomsSidebar = VpnBridge.createSidebar(this, panel);
+        if (roomsSidebar != null) roomsSidebar.start();
     }
 
     private void hideAllSidebarPanels() {

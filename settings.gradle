@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Winlator"
 include ':app'
+include ':modules:vpn-api'
+include ':modules:vpn'

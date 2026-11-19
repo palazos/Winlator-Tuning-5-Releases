@@ -127,7 +127,7 @@
                 android:layout_width="25dp"
                 android:layout_height="25dp"
                 android:duplicateParentState="true"
-                android:src="@drawable/vpn_ic_rooms"
+                android:src="@drawable/ic_groups"
                 app:tint="@color/ingame_sidebar_icon_tint" />
         </com.winlator.cmod.ui.SidebarNavItemView>
 

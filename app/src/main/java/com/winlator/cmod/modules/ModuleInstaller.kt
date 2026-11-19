@@ -1,0 +1,190 @@
+package com.winlator.cmod.modules
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.zip.ZipInputStream
+
+sealed class ModuleInstallResult {
+    data class Ok(val manifest: ModuleManifest) : ModuleInstallResult()
+    data class Err(val message: String) : ModuleInstallResult()
+}
+
+object ModuleInstaller {
+    private const val TAG = "TuningModules"
+
+    fun install(context: Context, moduleId: String): ModuleInstallResult {
+        val app = context.applicationContext
+        val entry = ModuleCatalog.find(moduleId)
+            ?: ModuleCatalog.load().find { it.moduleId == moduleId }
+            ?: return ModuleInstallResult.Err("Unknown module: $moduleId")
+
+        if (ModuleStore.isInstalled(app, moduleId)) {
+            val existing = ModuleStore.readManifest(app, moduleId)
+            if (existing != null) return ModuleInstallResult.Ok(existing)
+        }
+
+        val zip = File(app.cacheDir, "tuning-module-$moduleId.zip")
+        try {
+            if (!downloadRelease(entry, zip) || !zip.isFile) {
+                return ModuleInstallResult.Err("Could not download the module package.")
+            }
+            return installFromZip(app, moduleId, zip)
+        } finally {
+            zip.delete()
+        }
+    }
+
+    fun uninstall(context: Context, moduleId: String): ModuleInstallResult {
+        val app = context.applicationContext
+        if (moduleId == ModuleIds.VPN && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) {
+            return ModuleInstallResult.Err("Leave the VPN room before uninstalling this module.")
+        }
+
+        // Tear down runtime first so files are not held open (mapped .so / dex).
+        if (moduleId == ModuleIds.VPN) {
+            com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
+        } else {
+            com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
+        }
+
+        // Drop download cache and any leftover zip for this module.
+        app.cacheDir.listFiles()
+            ?.filter { it.name.startsWith("tuning-module-$moduleId") }
+            ?.forEach { it.deleteRecursively() }
+        File(app.cacheDir, "tuning-module-$moduleId.zip").delete()
+
+        if (!ModuleStore.deleteModule(app, moduleId)) {
+            return ModuleInstallResult.Err("Could not remove the module files.")
+        }
+
+        // Final sweep: dex oat cache and empty module roots.
+        com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
+        ModuleRegistry.refresh(app)
+        return ModuleInstallResult.Ok(
+            ModuleManifest(
+                moduleId = moduleId,
+                version = "",
+                minProductVersion = 0,
+                displayName = ModuleCatalog.find(moduleId)?.displayName ?: moduleId,
+                description = "",
+                engineSlot = null,
+                requires = emptyList(),
+                conflicts = emptyList(),
+                provides = emptyList(),
+                uiContributions = emptyList(),
+                dex = emptyList(),
+                nativeLibs = emptyList()
+            )
+        )
+    }
+
+    private fun installFromZip(context: Context, moduleId: String, zip: File): ModuleInstallResult {
+        val target = ModuleStore.moduleDir(context, moduleId)
+        if (target.exists()) target.deleteRecursively()
+        target.mkdirs()
+
+        ZipInputStream(BufferedInputStream(zip.inputStream())).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                val out = File(target, entry.name)
+                if (entry.isDirectory) {
+                    out.mkdirs()
+                } else {
+                    out.parentFile?.mkdirs()
+                    FileOutputStream(out).use { fos -> zis.copyTo(fos) }
+                }
+                zis.closeEntry()
+            }
+        }
+
+        val manifestFile = ModuleStore.manifestFile(context, moduleId)
+        if (!manifestFile.isFile) {
+            target.deleteRecursively()
+            return ModuleInstallResult.Err("Package is missing module.json.")
+        }
+        val manifest = runCatching {
+            ModuleManifest.parse(JSONObject(manifestFile.readText()))
+        }.getOrElse {
+            target.deleteRecursively()
+            return ModuleInstallResult.Err("Invalid module.json: ${it.message}")
+        }
+        if (manifest.moduleId != moduleId) {
+            target.deleteRecursively()
+            return ModuleInstallResult.Err("Module id mismatch (${manifest.moduleId}).")
+        }
+        for (lib in manifest.nativeLibs) {
+            if (ModuleStore.nativeLibFile(context, moduleId, lib) == null) {
+                target.deleteRecursively()
+                return ModuleInstallResult.Err("Package is missing native library: $lib")
+            }
+        }
+        for (entry in manifest.dex) {
+            val dexFile = File(target, entry)
+            if (!dexFile.isFile) {
+                target.deleteRecursively()
+                return ModuleInstallResult.Err("Package is missing classpath entry: $entry")
+            }
+        }
+        // Drop any previous in-process ClassLoader so the new jar/dex is picked up.
+        com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(context, moduleId)
+        if (moduleId == ModuleIds.VPN) {
+            com.winlator.cmod.modules.runtime.VpnBridge.noteUnloaded()
+        }
+        ModuleRegistry.refresh(context)
+        Log.i(TAG, "Installed module $moduleId ${manifest.version}")
+        return ModuleInstallResult.Ok(manifest)
+    }
+
+    private fun downloadRelease(entry: CatalogEntry, dest: File): Boolean {
+        return runCatching {
+            val api = URL(ModuleCatalog.latestReleaseApiUrl(entry))
+            val conn = (api.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "WinlatorTuning-Modules")
+            }
+            if (conn.responseCode !in 200..299) {
+                Log.w(TAG, "GitHub release lookup failed: HTTP ${conn.responseCode}")
+                return false
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val assets = JSONObject(body).optJSONArray("assets") ?: return false
+            var downloadUrl: String? = null
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                if (asset.getString("name") == entry.releaseAsset) {
+                    downloadUrl = asset.getString("browser_download_url")
+                    break
+                }
+            }
+            if (downloadUrl.isNullOrBlank()) {
+                Log.w(TAG, "Release has no asset ${entry.releaseAsset}")
+                return false
+            }
+            downloadFile(downloadUrl, dest)
+        }.onFailure { Log.w(TAG, "Download failed: ${it.message}") }.getOrDefault(false)
+    }
+
+    private fun downloadFile(url: String, dest: File): Boolean {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 120_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "WinlatorTuning-Modules")
+        }
+        if (conn.responseCode !in 200..299) return false
+        dest.parentFile?.mkdirs()
+        conn.inputStream.use { input ->
+            FileOutputStream(dest).use { output -> input.copyTo(output) }
+        }
+        return dest.isFile && dest.length() > 0
+    }
+
+}
