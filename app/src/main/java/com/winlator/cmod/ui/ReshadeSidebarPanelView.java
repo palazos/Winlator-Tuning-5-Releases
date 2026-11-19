@@ -118,7 +118,10 @@ public class ReshadeSidebarPanelView extends FrameLayout {
         if (renderer == null) return;
 
         if (selectedEffect <= 0 || selectedEffect >= EFFECT_MODES.length) {
-            renderer.setPostFXMode(0);
+            // Off is this panel's default, and it wires after Rendering has
+            // already restored Post Effect. Clearing the mode here dropped
+            // that choice on every launch.
+            renderer.setPostFXMode(renderingPostFxMode(root));
             return;
         }
 
@@ -130,6 +133,15 @@ public class ReshadeSidebarPanelView extends FrameLayout {
         renderer.setFilterMode(0);
         renderer.setSharpness(strength);
         renderer.setPostFXMode(EFFECT_MODES[selectedEffect]);
+    }
+
+    private int renderingPostFxMode(View root) {
+        View spinner = root.findViewById(R.id.SPPostFXMode);
+        if (!(spinner instanceof Spinner)) return 0;
+        Spinner postFx = (Spinner) spinner;
+        if (postFx.getAdapter() == null) return 0;
+        int mode = postFx.getSelectedItemPosition();
+        return mode < 0 ? 0 : mode;
     }
 
     private VulkanRendererControls findVulkanRenderer(View view) {

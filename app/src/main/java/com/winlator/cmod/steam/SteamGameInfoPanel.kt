@@ -2,6 +2,7 @@ package com.winlator.cmod.steam
 
 import com.winlator.cmod.ui.uiStr
 import com.winlator.cmod.R
+import com.winlator.cmod.steampatches.SteamPatches
 import android.widget.ImageView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +33,8 @@ import java.util.Date
     val achievements = data.achievements
     var showAchievements by remember(id) { mutableStateOf(false) }
     var showInfo by remember(id) { mutableStateOf(false) }
+    var showPatch by remember(id) { mutableStateOf(false) }
+    val patchSummary = SteamPatches.summary(id)
     var profileRequested by remember(id) { mutableStateOf(false) }
     var achievementsRequested by remember(id) { mutableStateOf(false) }
     val profileBusy = SteamUserData.busy()
@@ -48,6 +51,9 @@ import java.util.Date
             achievements?.let { "${it.count { a -> a.unlocked }} / ${it.size}" } ?: uiStr(R.string.steam_ui_achievements),
             landscape, onArtwork, Modifier.weight(1f)
         ) { showAchievements = true }
+        if (patchSummary != null) SteamInfoAction(
+            Icons.Outlined.Build, uiStr(R.string.steampatches_title), landscape, onArtwork, Modifier.weight(1f)
+        ) { showPatch = true }
     }
     if (showInfo) AlertDialog(onDismissRequest = { showInfo = false }, title = { Text(uiStr(R.string.steam_ui_game_info)) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -68,6 +74,12 @@ import java.util.Date
             }
         }
     }, confirmButton = { TextButton(onClick = { showInfo = false }) { Text(uiStr(R.string.ui_close)) } })
+    if (showPatch && patchSummary != null) AlertDialog(
+        onDismissRequest = { showPatch = false },
+        title = { Text(uiStr(R.string.steampatches_title)) },
+        text = { Text(uiStr(patchSummary)) },
+        confirmButton = { TextButton(onClick = { showPatch = false }) { Text(uiStr(R.string.ui_close)) } }
+    )
     if (showAchievements) Dialog(onDismissRequest = { showAchievements = false }) {
         Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * .8f).dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

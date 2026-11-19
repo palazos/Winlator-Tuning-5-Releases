@@ -2727,13 +2727,24 @@ public class XServerDisplayActivity extends AppCompatActivity {
             spPostFXMode.setSelection(initPFX, false);
             vkRenderer.setPostFXMode(initPFX);
 
+            // setAdapter queues a selection of None. That callback lands after
+            // this restore and used to save 0 over the stored Post Effect.
+            final int restoredPostFx = initPFX;
+            final boolean[] acceptPostFx = {false};
             spPostFXMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                    if (!acceptPostFx[0]) return;
                     vkRenderer.setPostFXMode(pos);
                     updateSharpnessVis.run();
                     saveSidebarGraphicsState();
                 }
                 @Override public void onNothingSelected(AdapterView<?> p) {}
+            });
+            spPostFXMode.post(() -> {
+                if (spPostFXMode.getSelectedItemPosition() != restoredPostFx)
+                    spPostFXMode.setSelection(restoredPostFx, false);
+                vkRenderer.setPostFXMode(restoredPostFx);
+                acceptPostFx[0] = true;
             });
         }
 
