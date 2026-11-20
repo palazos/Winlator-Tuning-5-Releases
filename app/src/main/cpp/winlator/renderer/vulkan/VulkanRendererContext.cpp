@@ -1,6 +1,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "VulkanRendererContext.h"
+#include "FgNative.h"
 #include <stdexcept>
 #include <cstdlib>
 #include <cstring>
@@ -1150,8 +1151,8 @@ bool VulkanRendererContext::createFrameGenTargets(uint32_t count) {
 }
 
 void VulkanRendererContext::destroyFrameGenTargets() {
-    if (frameGen) vkr_lsfg_forget_targets(frameGen);
-    if (wfg) vkr_wfg_forget_targets(wfg);
+    if (frameGen) FgLsfgForgetTargets(frameGen);
+    if (wfg) FgWfgForgetTargets(wfg);
     for (FrameGenTarget& target : frameGenTargets) {
         if (target.framebuffer != VK_NULL_HANDLE)
             vk_.DestroyFramebuffer(device, target.framebuffer, nullptr);
@@ -1169,11 +1170,11 @@ void VulkanRendererContext::destroyFrameGenTargets() {
 void VulkanRendererContext::destroyFrameGeneration() {
     destroyFrameGenTargets();
     if (frameGen) {
-        vkr_lsfg_destroy(frameGen);
+        FgLsfgDestroy(frameGen);
         frameGen = nullptr;
     }
     frameGenPrepared = false;
-    if (wfg) { vkr_wfg_destroy(wfg); wfg = nullptr; }
+    if (wfg) { FgWfgDestroy(wfg); wfg = nullptr; }
     frameGenGeneratedFrames.store(0, std::memory_order_relaxed);
 }
 
@@ -1186,19 +1187,19 @@ bool VulkanRendererContext::ensureFrameGenerationResources() {
 
     if (frameGenEngine == 1) {
         if (!wfgDispatchReady) {
-            wfgDispatchReady = vkr_wfg_bind_dispatch(gipa, instance);
+            wfgDispatchReady = FgWfgBindDispatch(gipa, instance);
             if (!wfgDispatchReady) return false;
         }
-        if (!wfg) wfg = vkr_wfg_create(device, physicalDevice);
+        if (!wfg) wfg = FgWfgCreate(device, physicalDevice);
         if (!wfg) return false;
-        vkr_wfg_configure(wfg, frameGenMultiplier, frameGenTargetRate,
+        FgWfgConfigure(wfg, frameGenMultiplier, frameGenTargetRate,
                           static_cast<uint32_t>(std::lround(frameGenFlowScale * 100.f)),
                           frameGenRefreshRate);
         const uint32_t count = MAX_FRAMES_IN_FLIGHT +
             (frameGenSwapchainStorage ? 0u : frameGenCapacity());
         if (!createFrameGenTargets(count)) return false;
-        vkr_wfg_forget_targets(wfg);
-        frameGenPrepared = vkr_wfg_prepare(wfg, swapchainExt.width, swapchainExt.height, swapchainFmt);
+        FgWfgForgetTargets(wfg);
+        frameGenPrepared = FgWfgPrepare(wfg, swapchainExt.width, swapchainExt.height, swapchainFmt);
         return frameGenPrepared;
     }
 
@@ -1214,28 +1215,28 @@ bool VulkanRendererContext::ensureFrameGenerationResources() {
         if (!frameGenShaderFloat16 && fp16At != std::string::npos)
             firstPath.replace(fp16At, fp16Name.size(), "shaders-fp32.cache");
 
-        frameGen = vkr_lsfg_create(device, physicalDevice, firstPath.c_str(), frameGenShaderFloat16);
+        frameGen = FgLsfgCreate(device, physicalDevice, firstPath.c_str(), frameGenShaderFloat16);
         if (!frameGen && firstPath != frameGenCachePath)
-            frameGen = vkr_lsfg_create(device, physicalDevice, frameGenCachePath.c_str(), frameGenShaderFloat16);
+            frameGen = FgLsfgCreate(device, physicalDevice, frameGenCachePath.c_str(), frameGenShaderFloat16);
         if (!frameGen && fp16At != std::string::npos && firstPath == frameGenCachePath) {
             std::string fallback = frameGenCachePath;
             fallback.replace(fp16At, fp16Name.size(), "shaders-fp32.cache");
-            frameGen = vkr_lsfg_create(device, physicalDevice, fallback.c_str(), frameGenShaderFloat16);
+            frameGen = FgLsfgCreate(device, physicalDevice, fallback.c_str(), frameGenShaderFloat16);
         }
         if (!frameGen) return false;
     }
 
-    vkr_lsfg_configure(frameGen, frameGenMultiplier, frameGenTargetRate,
+    FgLsfgConfigure(frameGen, frameGenMultiplier, frameGenTargetRate,
                        frameGenFlowScale, frameGenRefreshRate);
-    vkr_lsfg_set_guest_extent(frameGen, static_cast<uint32_t>(std::max(containerWidth, 1)),
+    FgLsfgSetGuestExtent(frameGen, static_cast<uint32_t>(std::max(containerWidth, 1)),
                               static_cast<uint32_t>(std::max(containerHeight, 1)));
 
     const uint32_t targetCount = MAX_FRAMES_IN_FLIGHT +
         (frameGenSwapchainStorage ? 0u : frameGenCapacity());
     if (!createFrameGenTargets(targetCount)) return false;
 
-    vkr_lsfg_forget_targets(frameGen);
-    frameGenPrepared = vkr_lsfg_prepare(frameGen, swapchainExt.width,
+    FgLsfgForgetTargets(frameGen);
+    frameGenPrepared = FgLsfgPrepare(frameGen, swapchainExt.width,
                                         swapchainExt.height, swapchainFmt);
     return frameGenPrepared;
 }
@@ -1950,8 +1951,8 @@ void VulkanRendererContext::renderFrame() {
     bool useFrameGeneration = frameGenRequested && frameGenerationActive();
     uint32_t generatedCount = 0;
     if (useFrameGeneration && frameGenEngine == 0) {
-        vkr_lsfg_set_refresh_rate(frameGen, frameGenRefreshRate);
-        generatedCount = std::min({vkr_lsfg_plan(frameGen, frameGenCapacity(),
+        FgLsfgSetRefreshRate(frameGen, frameGenRefreshRate);
+        generatedCount = std::min({FgLsfgPlan(frameGen, frameGenCapacity(),
             frameGenSourceFrames.load(std::memory_order_relaxed)),
             frameGenCapacity(), MAX_FRAMEGEN_GENERATIONS});
     }
@@ -2019,10 +2020,10 @@ void VulkanRendererContext::renderFrame() {
         // WFG samples the committed source count under the same lock as the
         // textures. Java publishes it with content; X++ has finished late latch.
         if (useFrameGeneration && frameGenEngine == 1) {
-            generatedCount = std::min({vkr_wfg_plan(wfg, frameGenCapacity(),
+            generatedCount = std::min({FgWfgPlan(wfg, frameGenCapacity(),
                 frameGenSourceFrames.load(std::memory_order_relaxed), frameGenRefreshRate),
                 frameGenCapacity(), MAX_FRAMEGEN_GENERATIONS});
-            if (!vkr_wfg_needs_history(wfg)) useFrameGeneration = false;
+            if (!FgWfgNeedsHistory(wfg)) useFrameGeneration = false;
         }
 
         // Pin the draw list before releasing renderMutex: removeWindow may run

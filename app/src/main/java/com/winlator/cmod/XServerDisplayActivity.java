@@ -2911,13 +2911,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
         apply.run();
 
         if (spEngine != null) {
-            ArrayAdapter<String> a = createSidebarSpinnerAdapter(FrameGenEngine.LABELS);
+            ArrayAdapter<String> a = createSidebarSpinnerAdapter(FrameGenEngine.labels(this));
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spEngine.setAdapter(a);
-            spEngine.setSelection(FrameGenEngine.indexOf(engine[0]), false);
+            spEngine.setSelection(FrameGenEngine.indexOf(this, engine[0]), false);
             spEngine.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                    String next = FrameGenEngine.idAt(pos);
+                    String next = FrameGenEngine.idAt(XServerDisplayActivity.this, pos);
                     if (next.equals(engine[0])) return;
                     // Only one engine may own the swapchain, and LSFG/WFG only switch while off.
                     if (vkRenderer.isFrameGenerationRequested()) vkRenderer.setFrameGenerationEnabled(false);

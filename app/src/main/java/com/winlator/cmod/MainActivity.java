@@ -132,6 +132,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         com.winlator.cmod.ui.toast.ForegroundActivityTracker.install(getApplication());
         com.winlator.cmod.modules.runtime.VpnBridge.attach(this);
         com.winlator.cmod.modules.ModuleRegistry.refresh(this);
+        com.winlator.cmod.modules.FgEngineRegistry.refreshNative(this);
         orientationLocked = sharedPreferences.getBoolean(PREF_ORIENTATION_LOCKED, false);
         orientationMode = sharedPreferences.getString(PREF_ORIENTATION_MODE, ORIENTATION_MODE_AUTO);
         if (!ORIENTATION_MODE_VERTICAL.equals(orientationMode) && !ORIENTATION_MODE_HORIZONTAL.equals(orientationMode)) {

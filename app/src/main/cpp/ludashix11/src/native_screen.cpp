@@ -10,8 +10,8 @@
 #include <string_view>
 #include <X11/extensions/presentproto.h>
 #ifdef LUDASHI_NATIVE_X11
-// Same .so as FrameGen. The host test does not link it.
-extern int VulkanRendererFrameGenSourceCap();
+// Resolved via libfg_loader.so (Tuning hooks are C linkage for dlsym).
+extern "C" int VulkanRendererFrameGenSourceCap();
 #endif
 
 namespace xorg {

@@ -1,7 +1,10 @@
 package com.winlator.cmod.widget;
 
+import android.content.Context;
+
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.Shortcut;
+import com.winlator.cmod.modules.FgEngineRegistry;
 
 /** Frame generation engines a game can pick. Only one runs at a time. */
 public final class FrameGenEngine {
@@ -10,6 +13,7 @@ public final class FrameGenEngine {
     public static final String LSFG = "lsfg";
     public static final String WFG = "wfg";
 
+    /** Fallback when no modules are installed (legacy / empty spinner). */
     public static final String[] IDS = {TUNING, LSFG, WFG};
     public static final String[] LABELS = {"Tuning FG", "LSFG", "WFG"};
 
@@ -30,10 +34,32 @@ public final class FrameGenEngine {
         return index >= 0 && index < IDS.length ? IDS[index] : TUNING;
     }
 
-    /** A shortcut overrides its container. */
+    public static int indexOf(Context context, String engine) {
+        if (context == null) return indexOf(engine);
+        return FgEngineRegistry.indexOf(context, engine);
+    }
+
+    public static String idAt(Context context, int index) {
+        if (context == null) return idAt(index);
+        return FgEngineRegistry.idAt(context, index);
+    }
+
+    public static String[] labels(Context context) {
+        if (context == null) return LABELS;
+        String[] installed = FgEngineRegistry.labels(context);
+        return installed.length > 0 ? installed : LABELS;
+    }
+
+    /** A shortcut overrides its container. Resolves against installed modules when possible. */
     public static String of(Container container, Shortcut shortcut) {
         String containerEngine = container != null ? container.getExtra(KEY, TUNING) : TUNING;
         String engine = shortcut != null ? shortcut.getExtra(KEY, containerEngine) : containerEngine;
         return normalize(engine);
+    }
+
+    public static String of(Context context, Container container, Shortcut shortcut) {
+        String raw = of(container, shortcut);
+        if (context == null) return raw;
+        return FgEngineRegistry.resolve(context, raw);
     }
 }

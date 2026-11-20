@@ -181,7 +181,8 @@ static_assert(offsetof(WindowPushConstantsFSR1,   cosR) == 48, "cosR offset must
 static_assert(sizeof(WindowPushConstantsFSR1) == sizeof(WindowPushConstantsSGSR), "FSR1 push constants must fit the shared pipeline layout range");
 static_assert(offsetof(WindowPushConstantsPostFX, cosR) == 48, "cosR offset must match window_vert.txt layout(offset=48)");
 
-class VulkanRendererContext {
+// Default visibility so Frame Gen plugins (libfg_tuning.so) can resolve members at dlopen.
+class __attribute__((visibility("default"))) VulkanRendererContext {
     friend struct FrameGenState;
 public:
     std::atomic<FrameGenState*> tuningFrameGen{nullptr};

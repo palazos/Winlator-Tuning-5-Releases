@@ -2,6 +2,12 @@
 #include <cstdint>
 #include <vulkan/vulkan.h>
 
+#if defined(FG_TUNING_BUILD)
+#define FG_TUNING_EXPORT __attribute__((visibility("default")))
+#else
+#define FG_TUNING_EXPORT
+#endif
+
 // Frame generation layer for the Vulkan renderer.
 //
 // The renderer composes the X11 scene into an offscreen image instead of the
@@ -44,26 +50,34 @@ struct FrameGenStats {
 //      the slot for every present inside the call and advances currentFrame once
 //      afterwards. The Java server leaves nativeFrameReady null, so none of this
 //      runs there and the old present order stays.
-bool VulkanRendererFrameGenRender(VulkanRendererContext* ctx);
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+FG_TUNING_EXPORT bool VulkanRendererFrameGenRender(VulkanRendererContext* ctx);
 
 // Called whenever a window receives new pixels.
-void VulkanRendererFrameGenNoteContent(VulkanRendererContext* ctx, int width, int height);
+FG_TUNING_EXPORT void VulkanRendererFrameGenNoteContent(VulkanRendererContext* ctx, int width, int height);
 
 // multiplier: output frames per real frame in power saver mode (2 or 3).
-void VulkanRendererFrameGenConfigure(VulkanRendererContext* ctx, bool enabled, int mode,
+FG_TUNING_EXPORT void VulkanRendererFrameGenConfigure(VulkanRendererContext* ctx, bool enabled, int mode,
                                      int quality, int multiplier, float targetHz);
-FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* ctx);
+FG_TUNING_EXPORT FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* ctx);
 
 // Display vsync timestamp (CLOCK_MONOTONIC ns, as given by Choreographer).
-void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs);
+FG_TUNING_EXPORT void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs);
 
 // Power saver X3 lifts its source cap while the image is still (loading screens).
-bool VulkanRendererFrameGenSourceUncapped();
+FG_TUNING_EXPORT bool VulkanRendererFrameGenSourceUncapped();
 
 // Frames per second the game should be held to in power saver, or 0 when the
 // user's own limit applies. X++ reads this on every Present: the cap has to
 // follow a still image without waiting for another options update.
-int VulkanRendererFrameGenSourceCap();
+FG_TUNING_EXPORT int VulkanRendererFrameGenSourceCap();
 
 // Must run before the device is destroyed.
-void VulkanRendererFrameGenDestroy(VulkanRendererContext* ctx);
+FG_TUNING_EXPORT void VulkanRendererFrameGenDestroy(VulkanRendererContext* ctx);
+
+#ifdef __cplusplus
+}
+#endif

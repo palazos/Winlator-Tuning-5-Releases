@@ -1,0 +1,53 @@
+// Package Frame Gen CMake plugins into on-demand module zips (not shipped in the APK).
+
+def fgOutDir = new File(layout.buildDirectory.get().asFile, "fg-modules")
+
+tasks.register("packageFgModules") {
+    description = "Zip libfg_*.so (+ lsfg_dxbc) into fg-*-module.zip for GitHub Releases"
+    outputs.dir(fgOutDir)
+    doLast {
+        fgOutDir.mkdirs()
+        def searchRoots = [
+            new File(layout.buildDirectory.get().asFile, "intermediates/cxx"),
+            new File(projectDir, ".cxx")
+        ]
+        def soNames = [
+            "fg-lsfg"  : ["libfg_lsfg.so", "liblsfg_dxbc.so"],
+            "fg-wfg"   : ["libfg_wfg.so"],
+            "fg-tuning": ["libfg_tuning.so"]
+        ]
+        soNames.each { moduleId, libs ->
+            def staging = new File(fgOutDir, "staging-${moduleId}")
+            project.delete(staging)
+            def libDir = new File(staging, "lib/arm64-v8a")
+            libDir.mkdirs()
+            def json = rootProject.file("modules/${moduleId}/packaging/module.json")
+            if (!json.isFile()) throw new GradleException("Missing ${json}")
+            ant.copy(file: json, tofile: new File(staging, "module.json"))
+
+            def missing = []
+            libs.each { name ->
+                File found = null
+                searchRoots.each { root ->
+                    if (found != null || !root.exists()) return
+                    root.eachFileRecurse { f ->
+                        if (found == null && f.isFile() && f.name == name && f.path.contains("arm64")) {
+                            found = f
+                        }
+                    }
+                }
+                if (found == null) {
+                    missing << name
+                } else {
+                    ant.copy(file: found, tofile: new File(libDir, name))
+                }
+            }
+            if (!missing.isEmpty()) {
+                throw new GradleException("FG package ${moduleId} missing: ${missing}. Build native first.")
+            }
+            def moduleZip = new File(fgOutDir, "${moduleId}-module.zip")
+            ant.zip(destfile: moduleZip, basedir: staging)
+            logger.lifecycle("Packaged ${moduleZip.name} (${moduleZip.length()} bytes)")
+        }
+    }
+}

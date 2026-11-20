@@ -282,16 +282,8 @@ include_directories(
 add_subdirectory(wfg)
 add_subdirectory(lsfg-import)
 
-add_library(vulkan_renderer SHARED
-        winlator/renderer/vulkan/vulkan_jni.cpp
-        ${VULKAN_CONTEXT_LEGACY}
-        winlator/renderer/vulkan/VulkanRendererFilters.cpp
-        winlator/renderer/vulkan/VulkanRendererWfg.cpp
-        winlator/renderer/vulkan/VulkanRendererPipelineOpt.cpp
-        winlator/renderer/vulkan/tuningFG/FrameGen.cpp
-        ${FG_SHADER_HEADERS}
-        winlator/renderer/vulkan/vk_dispatch.c
-
+# Frame Gen engines ship as on-demand modules (libfg_*.so), not linked into the renderer.
+set(FG_LSFG_SOURCES
         winlator/renderer/vulkan/lsfg/lsfg_dll.c
         winlator/renderer/vulkan/lsfg/lsfg_common.cpp
         winlator/renderer/vulkan/lsfg/lsfg_shaders.cpp
@@ -305,6 +297,88 @@ add_library(vulkan_renderer SHARED
         winlator/renderer/vulkan/lsfg/lsfg_pacer.cpp
         winlator/renderer/vulkan/lsfg/vkr_lsfg.cpp
         winlator/renderer/vulkan/lsfg/lsfg_jni.c
+)
+add_library(fg_lsfg SHARED ${FG_LSFG_SOURCES} winlator/renderer/vulkan/vk_dispatch.c)
+set_target_properties(fg_lsfg PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OUTPUT_NAME "fg_lsfg")
+target_compile_options(fg_lsfg PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_compile_definitions(fg_lsfg PRIVATE LSFG_DXBC_TRANSLATION=1)
+target_include_directories(fg_lsfg PRIVATE ${VULKAN_RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_options(fg_lsfg PRIVATE
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_create"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_destroy"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_configure"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_set_refresh_rate"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_set_guest_extent"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_prepare"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_plan"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_process"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_generate_into"
+        "-Wl,--export-dynamic-symbol=vkr_lsfg_forget_targets"
+)
+target_link_libraries(fg_lsfg lsfg_dxbc log android vulkan dl)
+
+# Shared plugin wrapping the existing static wfg archive (includes vkr_wfg.cpp).
+# LsfgPacer is shared with LSFG sources and must be linked into this plugin too.
+add_library(fg_wfg SHARED
+        winlator/renderer/vulkan/FgWfgPluginStub.c
+        winlator/renderer/vulkan/lsfg/lsfg_pacer.cpp
+)
+set_target_properties(fg_wfg PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OUTPUT_NAME "fg_wfg")
+target_compile_options(fg_wfg PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_include_directories(fg_wfg PRIVATE ${VULKAN_RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_options(fg_wfg PRIVATE
+        "-Wl,--export-dynamic-symbol=vkr_wfg_bind_dispatch"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_create"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_destroy"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_configure"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_prepare"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_plan"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_needs_history"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_process"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_generate_into"
+        "-Wl,--export-dynamic-symbol=vkr_wfg_forget_targets"
+)
+target_link_libraries(fg_wfg PRIVATE -Wl,--whole-archive wfg -Wl,--no-whole-archive log android vulkan dl)
+
+add_library(fg_tuning SHARED
+        winlator/renderer/vulkan/tuningFG/FrameGen.cpp
+        ${FG_SHADER_HEADERS}
+)
+set_target_properties(fg_tuning PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OUTPUT_NAME "fg_tuning")
+target_compile_options(fg_tuning PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_compile_definitions(fg_tuning PRIVATE FG_TUNING_BUILD)
+target_include_directories(fg_tuning PRIVATE ${VULKAN_RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_options(fg_tuning PRIVATE
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenRender"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenNoteContent"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenConfigure"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenGetStats"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenNoteVsync"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenSourceUncapped"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenSourceCap"
+        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenDestroy"
+)
+# Resolve VulkanRendererContext members from the already-loaded host renderer at runtime.
+target_link_libraries(fg_tuning PRIVATE vulkan_renderer log android vulkan dl)
+add_dependencies(fg_tuning vulkan_renderer)
+
+# Shared FG plugin loader (one process-wide table for X11 + X++).
+add_library(fg_loader SHARED
+        winlator/renderer/vulkan/FgNative.cpp
+        winlator/renderer/vulkan/FgNativeJni.cpp
+)
+set_target_properties(fg_loader PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_compile_options(fg_loader PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_include_directories(fg_loader PRIVATE ${VULKAN_RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(fg_loader PRIVATE log android dl)
+
+add_library(vulkan_renderer SHARED
+        winlator/renderer/vulkan/vulkan_jni.cpp
+        ${VULKAN_CONTEXT_LEGACY}
+        winlator/renderer/vulkan/VulkanRendererFilters.cpp
+        winlator/renderer/vulkan/VulkanRendererWfg.cpp
+        winlator/renderer/vulkan/VulkanRendererPipelineOpt.cpp
+        winlator/renderer/vulkan/vk_dispatch.c
 
         winlator/renderer/vulkan/view_transformation.cpp
         winlator/renderer/vulkan/xform.cpp
@@ -331,11 +405,8 @@ if(WINLATOR_RELEASE)
     target_compile_definitions(vulkan_renderer PRIVATE WINLATOR_RELEASE)
 endif()
 
-target_compile_definitions(vulkan_renderer PRIVATE LSFG_DXBC_TRANSLATION=1)
-
 target_link_libraries(vulkan_renderer
-        lsfg_dxbc
-        wfg
+        fg_loader
         log
         android
         vulkan
@@ -343,6 +414,9 @@ target_link_libraries(vulkan_renderer
         dl
         atomic
 )
+
+# LSFG/WFG plugins build alongside the renderer; Tuning links the renderer (see above).
+add_dependencies(vulkan_renderer fg_lsfg fg_wfg)
 
 
 

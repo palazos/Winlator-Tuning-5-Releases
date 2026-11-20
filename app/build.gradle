@@ -238,6 +238,13 @@ android {
         jniLibs {
             useLegacyPackaging = true
             pickFirsts += ['**/libc++_shared.so']
+            // Frame Gen engines are on-demand Tuning Modules, not base APK natives.
+            excludes += [
+                '**/libfg_lsfg.so',
+                '**/libfg_wfg.so',
+                '**/libfg_tuning.so',
+                '**/liblsfg_dxbc.so'
+            ]
         }
         resources {
             pickFirsts += ["assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"]
@@ -340,3 +347,4 @@ tasks.withType(Test).configureEach {
 // Packages vpn-module.zip (dex + .so) for Release upload / local packaging tests.
 // The APK itself does not embed the VPN implementation.
 apply from: 'vpn.gradle'
+apply from: 'fg.gradle'

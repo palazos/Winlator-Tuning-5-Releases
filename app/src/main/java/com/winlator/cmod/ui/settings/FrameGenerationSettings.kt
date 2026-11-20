@@ -82,16 +82,17 @@ fun FrameGenerationSettings(
 
     SettingsCard {
         val useWfg = engine == FrameGenEngine.WFG
-        val engineIndex = FrameGenEngine.indexOf(engine)
-        val engineLabels = FrameGenEngine.LABELS.toList()
-        SettingChoice(uiStr(R.string.ui_frame_generation_engine), engineLabels[engineIndex], engineLabels) { selected ->
+        val engineLabels = FrameGenEngine.labels(context).toList()
+        val engineIndex = FrameGenEngine.indexOf(context, engine).coerceIn(0, (engineLabels.size - 1).coerceAtLeast(0))
+        val selectedLabel = engineLabels.getOrNull(engineIndex) ?: engineLabels.firstOrNull().orEmpty()
+        SettingChoice(uiStr(R.string.ui_frame_generation_engine), selectedLabel, engineLabels) { selected ->
             enableAfterImport = false
-            val next = FrameGenEngine.idAt(engineLabels.indexOf(selected))
+            val next = FrameGenEngine.idAt(context, engineLabels.indexOf(selected))
             onEngineChanged(next)
             // Switching to LSFG must not arm it without its imported shaders.
             if (next == FrameGenEngine.LSFG && enabled && !refreshStatus()) onEnabledChanged(false)
         }
-        if (engineIndex == 0) {
+        if (FrameGenEngine.TUNING == FrameGenEngine.normalize(engine)) {
             SettingsDivider()
             Text("Tuning FG is turned on and adjusted from the in-game sidebar.",
                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

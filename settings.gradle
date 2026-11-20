@@ -23,3 +23,6 @@ rootProject.name = "Winlator"
 include ':app'
 include ':modules:vpn-api'
 include ':modules:vpn'
+include ':modules:fg-lsfg'
+include ':modules:fg-wfg'
+include ':modules:fg-tuning'

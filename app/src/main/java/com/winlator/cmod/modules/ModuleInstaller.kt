@@ -52,6 +52,9 @@ object ModuleInstaller {
         } else {
             com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         }
+        if (moduleId in ModuleIds.FRAME_GEN_IDS) {
+            com.winlator.cmod.modules.runtime.FgNativeBridge.unload()
+        }
 
         // Drop download cache and any leftover zip for this module.
         app.cacheDir.listFiles()
@@ -66,6 +69,9 @@ object ModuleInstaller {
         // Final sweep: dex oat cache and empty module roots.
         com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         ModuleRegistry.refresh(app)
+        if (moduleId in ModuleIds.FRAME_GEN_IDS) {
+            FgEngineRegistry.refreshNative(app)
+        }
         return ModuleInstallResult.Ok(
             ModuleManifest(
                 moduleId = moduleId,
@@ -137,6 +143,9 @@ object ModuleInstaller {
             com.winlator.cmod.modules.runtime.VpnBridge.noteUnloaded()
         }
         ModuleRegistry.refresh(context)
+        if (moduleId in ModuleIds.FRAME_GEN_IDS) {
+            FgEngineRegistry.refreshNative(context)
+        }
         Log.i(TAG, "Installed module $moduleId ${manifest.version}")
         return ModuleInstallResult.Ok(manifest)
     }
