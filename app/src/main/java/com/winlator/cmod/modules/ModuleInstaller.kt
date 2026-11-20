@@ -54,6 +54,8 @@ object ModuleInstaller {
         }
         if (moduleId in ModuleIds.FRAME_GEN_IDS) {
             com.winlator.cmod.modules.runtime.FgNativeBridge.unload()
+            // Unique mapped copies live under code_cache; free them with the module.
+            com.winlator.cmod.modules.runtime.FgNativeBridge.purgeWorkDirs(app, moduleId)
         }
 
         // Drop download cache and any leftover zip for this module.
@@ -151,33 +153,9 @@ object ModuleInstaller {
     }
 
     private fun downloadRelease(entry: CatalogEntry, dest: File): Boolean {
+        // Use the public latest/download URL — no GitHub API (avoids 403 rate limits).
         return runCatching {
-            val api = URL(ModuleCatalog.latestReleaseApiUrl(entry))
-            val conn = (api.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "WinlatorTuning-Modules")
-            }
-            if (conn.responseCode !in 200..299) {
-                Log.w(TAG, "GitHub release lookup failed: HTTP ${conn.responseCode}")
-                return false
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val assets = JSONObject(body).optJSONArray("assets") ?: return false
-            var downloadUrl: String? = null
-            for (i in 0 until assets.length()) {
-                val asset = assets.getJSONObject(i)
-                if (asset.getString("name") == entry.releaseAsset) {
-                    downloadUrl = asset.getString("browser_download_url")
-                    break
-                }
-            }
-            if (downloadUrl.isNullOrBlank()) {
-                Log.w(TAG, "Release has no asset ${entry.releaseAsset}")
-                return false
-            }
-            downloadFile(downloadUrl, dest)
+            downloadFile(ModuleCatalog.latestDownloadUrl(entry), dest)
         }.onFailure { Log.w(TAG, "Download failed: ${it.message}") }.getOrDefault(false)
     }
 

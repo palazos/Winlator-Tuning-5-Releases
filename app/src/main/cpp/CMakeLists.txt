@@ -349,14 +349,14 @@ target_compile_options(fg_tuning PRIVATE -Wall -Wextra -fvisibility=hidden)
 target_compile_definitions(fg_tuning PRIVATE FG_TUNING_BUILD)
 target_include_directories(fg_tuning PRIVATE ${VULKAN_RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_options(fg_tuning PRIVATE
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenRender"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenNoteContent"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenConfigure"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenGetStats"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenNoteVsync"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenSourceUncapped"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenSourceCap"
-        "-Wl,--export-dynamic-symbol=VulkanRendererFrameGenDestroy"
+        "-Wl,--export-dynamic-symbol=FgTuning_Render"
+        "-Wl,--export-dynamic-symbol=FgTuning_NoteContent"
+        "-Wl,--export-dynamic-symbol=FgTuning_Configure"
+        "-Wl,--export-dynamic-symbol=FgTuning_GetStats"
+        "-Wl,--export-dynamic-symbol=FgTuning_NoteVsync"
+        "-Wl,--export-dynamic-symbol=FgTuning_SourceUncapped"
+        "-Wl,--export-dynamic-symbol=FgTuning_SourceCap"
+        "-Wl,--export-dynamic-symbol=FgTuning_Destroy"
 )
 # Resolve VulkanRendererContext members from the already-loaded host renderer at runtime.
 target_link_libraries(fg_tuning PRIVATE vulkan_renderer log android vulkan dl)
@@ -423,6 +423,37 @@ add_dependencies(vulkan_renderer fg_lsfg fg_wfg)
 # A separate native X11 session. Its core and renderer have no per-frame Java callbacks.
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/ludashix11
                  ${CMAKE_CURRENT_BINARY_DIR}/ludashix11)
+
+# Tuning FG for X++: same sources, but linked to ludashix11 (LUDASHI_NATIVE_X11 layout).
+add_library(fg_tuning_xpp SHARED
+        winlator/renderer/vulkan/tuningFG/FrameGen.cpp
+        ${FG_SHADER_HEADERS}
+)
+set_target_properties(fg_tuning_xpp PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OUTPUT_NAME "fg_tuning_xpp")
+target_compile_options(fg_tuning_xpp PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_compile_definitions(fg_tuning_xpp PRIVATE FG_TUNING_BUILD LUDASHI_NATIVE_X11=1)
+target_include_directories(fg_tuning_xpp PRIVATE
+        ${VULKAN_RENDERER_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/ludashix11
+        ${CMAKE_CURRENT_SOURCE_DIR}/ludashix11/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/ludashix11/third_party
+)
+target_compile_options(fg_tuning_xpp PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:-include;${CMAKE_CURRENT_SOURCE_DIR}/ludashix11/include/common.h>"
+)
+target_link_options(fg_tuning_xpp PRIVATE
+        "-Wl,--export-dynamic-symbol=FgTuning_Render"
+        "-Wl,--export-dynamic-symbol=FgTuning_NoteContent"
+        "-Wl,--export-dynamic-symbol=FgTuning_Configure"
+        "-Wl,--export-dynamic-symbol=FgTuning_GetStats"
+        "-Wl,--export-dynamic-symbol=FgTuning_NoteVsync"
+        "-Wl,--export-dynamic-symbol=FgTuning_SourceUncapped"
+        "-Wl,--export-dynamic-symbol=FgTuning_SourceCap"
+        "-Wl,--export-dynamic-symbol=FgTuning_Destroy"
+)
+target_link_libraries(fg_tuning_xpp PRIVATE ludashix11 log android vulkan dl)
+add_dependencies(fg_tuning_xpp ludashix11)
 
 add_subdirectory(ludashi-steam-client)
 add_dependencies(winlator ludashisteam_rust_build)

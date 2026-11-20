@@ -181,7 +181,9 @@ bool loadWfg(const char* libDir) {
     g_wfg.generate = loadSym<WfgGenerateFn>(g_wfgHandle, "vkr_wfg_generate_into");
     g_wfg.forget = loadSym<WfgForgetFn>(g_wfgHandle, "vkr_wfg_forget_targets");
     if (!g_wfg.create || !g_wfg.destroy || !g_wfg.prepare || !g_wfg.process) {
-        FG_LOGW("fg_wfg missing symbols");
+        FG_LOGW("fg_wfg missing symbols create=%p destroy=%p prepare=%p process=%p",
+                (void*)g_wfg.create, (void*)g_wfg.destroy, (void*)g_wfg.prepare,
+                (void*)g_wfg.process);
         clearWfg();
         return false;
     }
@@ -189,39 +191,64 @@ bool loadWfg(const char* libDir) {
     return true;
 }
 
-bool loadTuning(const char* libDir) {
+bool probeXppLoaded() {
+    void* xppProbe = dlopen("libludashix11.so", RTLD_NOW | RTLD_NOLOAD);
+    const bool xpp = xppProbe != nullptr;
+    if (xppProbe) dlclose(xppProbe);
+    return xpp;
+}
+
+bool loadTuning(const char* libDir, int preferXpp) {
     clearTuning();
-    const std::string path = joinPath(libDir, "libfg_tuning.so");
-    g_tuningHandle = dlopen(path.c_str(), RTLD_NOW);
+    // X++ (ludashix11) uses a different VulkanRendererContext layout (LUDASHI_NATIVE_X11).
+    // The module ships both plugins; pick the one that matches the active presenter.
+    // Never preload both hosts before this — that made the probe always pick X++.
+    bool xpp;
+    if (preferXpp > 0) xpp = true;
+    else if (preferXpp == 0) xpp = false;
+    else xpp = probeXppLoaded();
+    const char* soName = xpp ? "libfg_tuning_xpp.so" : "libfg_tuning.so";
+    const std::string path = joinPath(libDir, soName);
+    // LOCAL avoids exporting FgTuning_* into the global namespace; the loader
+    // stubs keep the VulkanRendererFrameGen* names the renderer already binds.
+    g_tuningHandle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!g_tuningHandle) {
-        FG_LOGW("dlopen fg_tuning failed: %s", dlerror());
-        return false;
+        FG_LOGW("dlopen %s failed: %s (xpp=%d)", soName, dlerror(), xpp ? 1 : 0);
+        const char* alt = xpp ? "libfg_tuning.so" : "libfg_tuning_xpp.so";
+        const std::string altPath = joinPath(libDir, alt);
+        g_tuningHandle = dlopen(altPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!g_tuningHandle) {
+            FG_LOGW("dlopen fallback %s failed: %s", alt, dlerror());
+            return false;
+        }
+        FG_LOGW("Using fallback Tuning plugin %s", alt);
     }
-    g_tuning.render = loadSym<TuningRenderFn>(g_tuningHandle, "VulkanRendererFrameGenRender");
-    g_tuning.note = loadSym<TuningNoteFn>(g_tuningHandle, "VulkanRendererFrameGenNoteContent");
-    g_tuning.configure = loadSym<TuningConfigFn>(g_tuningHandle, "VulkanRendererFrameGenConfigure");
-    g_tuning.stats = loadSym<TuningStatsFn>(g_tuningHandle, "VulkanRendererFrameGenGetStats");
-    g_tuning.vsync = loadSym<TuningVsyncFn>(g_tuningHandle, "VulkanRendererFrameGenNoteVsync");
-    g_tuning.uncapped = loadSym<TuningUncappedFn>(g_tuningHandle, "VulkanRendererFrameGenSourceUncapped");
-    g_tuning.cap = loadSym<TuningCapFn>(g_tuningHandle, "VulkanRendererFrameGenSourceCap");
-    g_tuning.destroy = loadSym<TuningDestroyFn>(g_tuningHandle, "VulkanRendererFrameGenDestroy");
+    g_tuning.render = loadSym<TuningRenderFn>(g_tuningHandle, "FgTuning_Render");
+    g_tuning.note = loadSym<TuningNoteFn>(g_tuningHandle, "FgTuning_NoteContent");
+    g_tuning.configure = loadSym<TuningConfigFn>(g_tuningHandle, "FgTuning_Configure");
+    g_tuning.stats = loadSym<TuningStatsFn>(g_tuningHandle, "FgTuning_GetStats");
+    g_tuning.vsync = loadSym<TuningVsyncFn>(g_tuningHandle, "FgTuning_NoteVsync");
+    g_tuning.uncapped = loadSym<TuningUncappedFn>(g_tuningHandle, "FgTuning_SourceUncapped");
+    g_tuning.cap = loadSym<TuningCapFn>(g_tuningHandle, "FgTuning_SourceCap");
+    g_tuning.destroy = loadSym<TuningDestroyFn>(g_tuningHandle, "FgTuning_Destroy");
     if (!g_tuning.render || !g_tuning.configure || !g_tuning.destroy) {
-        FG_LOGW("fg_tuning missing symbols");
+        FG_LOGW("fg_tuning missing FgTuning_* symbols (old zip?)");
         clearTuning();
         return false;
     }
-    FG_LOGI("Tuning FG module loaded from %s", libDir);
+    FG_LOGI("Tuning FG module loaded %s from %s (xpp=%d prefer=%d)", soName, libDir, xpp ? 1 : 0,
+            preferXpp);
     return true;
 }
 
 }  // namespace
 
-bool FgNativeLoadModule(const char* moduleId, const char* libDir) {
+bool FgNativeLoadModule(const char* moduleId, const char* libDir, int preferXpp) {
     if (!moduleId || !libDir) return false;
     std::lock_guard<std::mutex> lock(g_mu);
     if (std::strcmp(moduleId, "fg-lsfg") == 0) return loadLsfg(libDir);
     if (std::strcmp(moduleId, "fg-wfg") == 0) return loadWfg(libDir);
-    if (std::strcmp(moduleId, "fg-tuning") == 0) return loadTuning(libDir);
+    if (std::strcmp(moduleId, "fg-tuning") == 0) return loadTuning(libDir, preferXpp);
     FG_LOGW("Unknown FG module id: %s", moduleId);
     return false;
 }

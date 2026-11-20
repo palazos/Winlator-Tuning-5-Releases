@@ -10,5 +10,5 @@
   "provides": ["frame-gen-tuning"],
   "uiContributions": [],
   "dex": [],
-  "nativeLibs": ["libfg_tuning.so"]
+  "nativeLibs": ["libfg_tuning.so", "libfg_tuning_xpp.so"]
 }

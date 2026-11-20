@@ -8,8 +8,12 @@
 
 #define FG_LOADER_EXPORT __attribute__((visibility("default")))
 
-/** Load Frame Gen plugins from a module's lib/arm64-v8a directory. */
-FG_LOADER_EXPORT bool FgNativeLoadModule(const char* moduleId, const char* libDir);
+/**
+ * Load Frame Gen plugins from a module's lib/arm64-v8a directory.
+ * preferXpp: for fg-tuning, 1 = libfg_tuning_xpp.so (X++), 0 = libfg_tuning.so (Java X11),
+ *            -1 = probe which presenter .so is already loaded (do not preload both first).
+ */
+FG_LOADER_EXPORT bool FgNativeLoadModule(const char* moduleId, const char* libDir, int preferXpp);
 
 /** Drop all dlopen handles and reset ops to no-ops. */
 FG_LOADER_EXPORT void FgNativeUnloadAll(void);

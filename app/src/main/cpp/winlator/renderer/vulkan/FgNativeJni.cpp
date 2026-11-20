@@ -6,11 +6,12 @@
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_winlator_cmod_modules_runtime_FgNativeBridge_nativeLoadModule(JNIEnv* env, jclass,
                                                                         jstring moduleId,
-                                                                        jstring libDir) {
+                                                                        jstring libDir,
+                                                                        jint preferXpp) {
     if (!moduleId || !libDir) return JNI_FALSE;
     const char* id = env->GetStringUTFChars(moduleId, nullptr);
     const char* dir = env->GetStringUTFChars(libDir, nullptr);
-    const bool ok = FgNativeLoadModule(id, dir);
+    const bool ok = FgNativeLoadModule(id, dir, preferXpp);
     env->ReleaseStringUTFChars(moduleId, id);
     env->ReleaseStringUTFChars(libDir, dir);
     return ok ? JNI_TRUE : JNI_FALSE;

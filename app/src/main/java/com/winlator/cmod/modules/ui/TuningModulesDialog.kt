@@ -98,10 +98,12 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
     var catalogFailed by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
     var releaseSizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var sizesReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(retryTick) {
         catalogLoading = true
         catalogFailed = false
+        sizesReady = false
         releaseSizes = emptyMap()
         val loaded = withContext(Dispatchers.IO) { ModuleCatalog.load() }
         catalog = loaded
@@ -116,6 +118,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
             }.toMap()
         }
         releaseSizes = sizes
+        sizesReady = true
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -187,6 +190,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                     installed = isInstalled,
                                     version = ModuleStore.readManifest(context, entry.moduleId)?.version,
                                     downloadBytes = releaseSizes[entry.moduleId],
+                                    sizesReady = sizesReady,
                                     installedBytes = onDisk.takeIf { it > 0L },
                                     busy = busyId == entry.moduleId,
                                     enabled = busyId == null,
@@ -251,6 +255,7 @@ private fun ModuleCard(
     installed: Boolean,
     version: String?,
     downloadBytes: Long?,
+    sizesReady: Boolean,
     installedBytes: Long?,
     busy: Boolean,
     enabled: Boolean,
@@ -281,7 +286,7 @@ private fun ModuleCard(
             Text(entry.description, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(6.dp))
             Text(
-                sizeLine(installed, downloadBytes, installedBytes),
+                sizeLine(installed, downloadBytes, installedBytes, sizesReady),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -309,7 +314,12 @@ private fun ModuleCard(
     }
 }
 
-private fun sizeLine(installed: Boolean, downloadBytes: Long?, installedBytes: Long?): String {
+private fun sizeLine(
+    installed: Boolean,
+    downloadBytes: Long?,
+    installedBytes: Long?,
+    sizesReady: Boolean
+): String {
     val parts = mutableListOf<String>()
     if (downloadBytes != null) {
         parts += "Download ${ModuleReleaseMeta.formatBytes(downloadBytes)}"
@@ -318,7 +328,10 @@ private fun sizeLine(installed: Boolean, downloadBytes: Long?, installedBytes: L
         parts += "On device ${ModuleReleaseMeta.formatBytes(installedBytes)}"
     }
     return if (parts.isEmpty()) {
-        if (installed) "Size unavailable" else "Checking download size…"
+        when {
+            !sizesReady && !installed -> "Checking download size…"
+            else -> "Size unavailable"
+        }
     } else {
         parts.joinToString(" · ")
     }

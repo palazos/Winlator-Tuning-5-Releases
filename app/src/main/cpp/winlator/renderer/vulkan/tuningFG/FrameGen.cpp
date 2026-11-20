@@ -2765,7 +2765,13 @@ static FrameGenState* ensureState(VulkanRendererContext* c) {
     return expected;
 }
 
-bool VulkanRendererFrameGenRender(VulkanRendererContext* c) {
+#if defined(FG_TUNING_BUILD)
+#define FG_HOOK(name) FgTuning_##name
+#else
+#define FG_HOOK(name) VulkanRendererFrameGen##name
+#endif
+
+bool FG_HOOK(Render)(VulkanRendererContext* c) {
     FrameGenState* st = stateOf(c);
     if (!st) return false;
 
@@ -2814,7 +2820,7 @@ bool VulkanRendererFrameGenRender(VulkanRendererContext* c) {
     return false;
 }
 
-void VulkanRendererFrameGenNoteContent(VulkanRendererContext* c, int w, int h) {
+void FG_HOOK(NoteContent)(VulkanRendererContext* c, int w, int h) {
     FrameGenState* st = stateOf(c);
     if (!st || !st->enabled.load(std::memory_order_relaxed)) return;
     const float area = (float)w * (float)h;
@@ -2822,7 +2828,7 @@ void VulkanRendererFrameGenNoteContent(VulkanRendererContext* c, int w, int h) {
         st->contentSerial.fetch_add(1, std::memory_order_relaxed);
 }
 
-void VulkanRendererFrameGenConfigure(VulkanRendererContext* c, bool enabled, int mode, int quality,
+void FG_HOOK(Configure)(VulkanRendererContext* c, bool enabled, int mode, int quality,
                                      int multiplier, float targetHz) {
     if (!c) return;
     FrameGenState* st = ensureState(c);
@@ -2839,7 +2845,7 @@ void VulkanRendererFrameGenConfigure(VulkanRendererContext* c, bool enabled, int
     c->dirtyCV.notify_one();
 }
 
-FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* c) {
+FrameGenStats FG_HOOK(GetStats)(VulkanRendererContext* c) {
     FrameGenStats out;
     FrameGenState* st = c ? stateOf(c) : nullptr;
     if (!st) return out;
@@ -2849,19 +2855,19 @@ FrameGenStats VulkanRendererFrameGenGetStats(VulkanRendererContext* c) {
     return out;
 }
 
-void VulkanRendererFrameGenNoteVsync(int64_t frameTimeNs) {
+void FG_HOOK(NoteVsync)(int64_t frameTimeNs) {
     gVsyncNs.store(frameTimeNs, std::memory_order_relaxed);
 }
 
-bool VulkanRendererFrameGenSourceUncapped() {
+bool FG_HOOK(SourceUncapped)() {
     return gSourceUncapped.load(std::memory_order_relaxed);
 }
 
-int VulkanRendererFrameGenSourceCap() {
+int FG_HOOK(SourceCap)() {
     return gSourceCap.load(std::memory_order_relaxed);
 }
 
-void VulkanRendererFrameGenDestroy(VulkanRendererContext* c) {
+void FG_HOOK(Destroy)(VulkanRendererContext* c) {
     FrameGenState* st = c->tuningFrameGen.exchange(nullptr);
     if (!st) return;
     st->enabled.store(false);

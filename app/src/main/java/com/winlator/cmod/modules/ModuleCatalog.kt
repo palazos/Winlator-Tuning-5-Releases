@@ -34,6 +34,13 @@ object ModuleCatalog {
     fun latestReleaseApiUrl(entry: CatalogEntry): String =
         "https://api.github.com/repos/${entry.githubRepo}/releases/latest"
 
+    /**
+     * Public asset URL that does not need the GitHub API (avoids unauthenticated 403
+     * rate limits). Follows redirects to the CDN with Content-Length.
+     */
+    fun latestDownloadUrl(entry: CatalogEntry): String =
+        "https://github.com/${entry.githubRepo}/releases/latest/download/${entry.releaseAsset}"
+
     /** Fetch the remote catalog. On failure returns emptyList and clears [entries]. */
     fun load(): List<CatalogEntry> {
         val loaded = runCatching {

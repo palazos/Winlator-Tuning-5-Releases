@@ -1503,6 +1503,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             VulkanXServerView.loadNativeLibrary();
             xServerView = new VulkanXServerView(this, xServer);
         }
+        // After the presenter .so is loaded (vulkan_renderer or ludashix11), bind FG plugins.
+        // Tuning ships separate X11/X++ builds because VulkanRendererContext layouts differ.
+        final int preferXpp = (xServerView instanceof com.winlator.cmod.widget.NativeX11View)
+                ? com.winlator.cmod.modules.runtime.FgNativeBridge.PREFER_XPP_YES
+                : com.winlator.cmod.modules.runtime.FgNativeBridge.PREFER_XPP_NO;
+        com.winlator.cmod.modules.FgEngineRegistry.refreshNative(this, preferXpp);
         final XServerRendererView renderer = xServerView;
         renderer.setCursorVisible(false);
 
@@ -1570,13 +1576,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (frameGenTargetRate < -1) frameGenTargetRate = -1;
             if (frameGenFlowScale < 25 || frameGenFlowScale > 100) frameGenFlowScale = 70;
 
-            String frameGenEngine = FrameGenEngine.of(container, shortcut);
+            String frameGenEngine = FrameGenEngine.of(this, container, shortcut);
             boolean useWfg = FrameGenEngine.WFG.equals(frameGenEngine);
-            // Tuning keeps LSFG/WFG off, but the cache path is still passed so the sidebar can switch to LSFG.
-            if (FrameGenEngine.TUNING.equals(frameGenEngine)) frameGenRequested = false;
-            vkRenderer.setFrameGenerationEngine(useWfg ? FrameGenEngine.WFG : FrameGenEngine.LSFG);
-            File frameGenCache = !useWfg ? LosslessScaling.resolveCacheFile(this, true) : null;
-            if (frameGenRequested && !useWfg && frameGenCache == null) {
+            boolean useLsfg = FrameGenEngine.LSFG.equals(frameGenEngine);
+            // No installed FG module, or Tuning selected: keep LSFG/WFG off.
+            if (!useWfg && !useLsfg) frameGenRequested = false;
+            if (useWfg || useLsfg) {
+                vkRenderer.setFrameGenerationEngine(useWfg ? FrameGenEngine.WFG : FrameGenEngine.LSFG);
+            }
+            File frameGenCache = useLsfg ? LosslessScaling.resolveCacheFile(this, true) : null;
+            if (frameGenRequested && useLsfg && frameGenCache == null) {
                 Log.w("XServerDisplayActivity",
                         "LSFG requested but Lossless.dll shaders have not been imported");
             }
@@ -2859,11 +2868,39 @@ public class XServerDisplayActivity extends AppCompatActivity {
             spinners[i].setAdapter(a);
         }
 
-        final String[] engine = {FrameGenEngine.of(container, shortcut)};
+        // Re-bind plugins in case install happened after process start / before renderer load.
+        final int preferXppSidebar = (vkRenderer instanceof com.winlator.cmod.widget.NativeX11View)
+                ? com.winlator.cmod.modules.runtime.FgNativeBridge.PREFER_XPP_YES
+                : com.winlator.cmod.modules.runtime.FgNativeBridge.PREFER_XPP_NO;
+        com.winlator.cmod.modules.FgEngineRegistry.refreshNative(this, preferXppSidebar);
+        final String[] engine = {FrameGenEngine.of(this, container, shortcut)};
+        final String[] installedLabels = FrameGenEngine.labels(this);
+        final boolean hasFgModule = installedLabels.length > 0;
+        View frameGenCard = findViewById(R.id.LLFrameGenOptions);
+        if (frameGenCard != null) {
+            frameGenCard.setVisibility(hasFgModule ? View.VISIBLE : View.GONE);
+        }
+        if (!hasFgModule) {
+            // No Frame Gen module installed: leave controls inert and FG off.
+            sw.setChecked(false);
+            if (details != null) details.setVisibility(View.GONE);
+            if (tuningGroup != null) tuningGroup.setVisibility(View.GONE);
+            if (swOther != null) swOther.setVisibility(View.GONE);
+            if (otherSettings != null) otherSettings.setVisibility(View.GONE);
+            vkRenderer.setFrameGen(false, 0, 0, 2);
+            return;
+        }
+        if (FrameGenEngine.TUNING.equals(engine[0])
+                && !com.winlator.cmod.modules.runtime.FgNativeBridge.hasTuning()) {
+            android.util.Log.w("XServerDisplayActivity",
+                    "Tuning FG module files present but native plugin failed to load");
+        }
+
         spMode.setSelection(frameGenInt("graphicsFrameGenMode", 0, FRAME_GEN_MODES.length - 1), false);
         spMultiplier.setSelection(frameGenInt("graphicsFrameGenMultiplier", 0, FRAME_GEN_MULTIPLIERS.length - 1), false);
         spQuality.setSelection(frameGenInt("graphicsFrameGenMotion", 2, FRAME_GEN_QUALITY.length - 1), false);
-        final boolean initial = "1".equals(frameGenGet("graphicsFrameGen", "0"));
+        final boolean initial = "1".equals(frameGenGet("graphicsFrameGen", "0"))
+                && FrameGenEngine.TUNING.equals(engine[0]);
         sw.setChecked(initial);
         if (details != null) details.setVisibility(initial ? View.VISIBLE : View.GONE);
 
@@ -2872,7 +2909,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final boolean tuningSupported = vkRenderer instanceof VulkanXServerView
                 || (vkRenderer instanceof com.winlator.cmod.widget.NativeX11View
                     && ((com.winlator.cmod.widget.NativeX11View) vkRenderer).isVulkanBackend());
-        sw.setEnabled(tuningSupported);
+        sw.setEnabled(tuningSupported && FrameGenEngine.isAvailable(this, FrameGenEngine.TUNING));
         View unsupported = findViewById(R.id.TVTuningFrameGenUnsupported);
         if (unsupported != null) unsupported.setVisibility(tuningSupported ? View.GONE : View.VISIBLE);
         final Runnable updateModeViews = () -> {
@@ -2898,27 +2935,33 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         final Runnable showEngine = () -> {
             boolean tuning = FrameGenEngine.TUNING.equals(engine[0]);
+            boolean lsfgOrWfg = FrameGenEngine.LSFG.equals(engine[0]) || FrameGenEngine.WFG.equals(engine[0]);
             if (tuningGroup != null) tuningGroup.setVisibility(tuning ? View.VISIBLE : View.GONE);
             if (swOther != null) {
-                swOther.setVisibility(tuning ? View.GONE : View.VISIBLE);
-                swOther.setText(FrameGenEngine.WFG.equals(engine[0])
-                    ? "WFG Frame Generation" : getString(R.string.sidebar_lsfg_frame_generation));
+                swOther.setVisibility(lsfgOrWfg ? View.VISIBLE : View.GONE);
+                if (lsfgOrWfg) {
+                    swOther.setText(FrameGenEngine.WFG.equals(engine[0])
+                        ? "WFG Frame Generation" : getString(R.string.sidebar_lsfg_frame_generation));
+                }
             }
             if (otherSettings != null)
-                otherSettings.setVisibility(!tuning && swOther != null && swOther.isChecked() ? View.VISIBLE : View.GONE);
+                otherSettings.setVisibility(lsfgOrWfg && swOther != null && swOther.isChecked() ? View.VISIBLE : View.GONE);
         };
         showEngine.run();
         apply.run();
 
         if (spEngine != null) {
-            ArrayAdapter<String> a = createSidebarSpinnerAdapter(FrameGenEngine.labels(this));
+            ArrayAdapter<String> a = createSidebarSpinnerAdapter(installedLabels);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spEngine.setAdapter(a);
-            spEngine.setSelection(FrameGenEngine.indexOf(this, engine[0]), false);
+            int sel = FrameGenEngine.indexOf(this, engine[0]);
+            if (sel < 0) sel = 0;
+            spEngine.setSelection(sel, false);
+            engine[0] = FrameGenEngine.idAt(this, sel);
             spEngine.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
                     String next = FrameGenEngine.idAt(XServerDisplayActivity.this, pos);
-                    if (next.equals(engine[0])) return;
+                    if (next.isEmpty() || next.equals(engine[0])) return;
                     // Only one engine may own the swapchain, and LSFG/WFG only switch while off.
                     if (vkRenderer.isFrameGenerationRequested()) vkRenderer.setFrameGenerationEnabled(false);
                     engine[0] = next;

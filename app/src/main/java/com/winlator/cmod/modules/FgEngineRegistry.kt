@@ -6,7 +6,7 @@ import com.winlator.cmod.widget.FrameGenEngine
 
 /**
  * Frame Gen engines available from installed modules (`engineSlot=frameGen`).
- * Feeds the sidebar / settings spinner.
+ * Feeds the sidebar / settings spinner — never invents engines that are not installed.
  */
 object FgEngineRegistry {
     data class EngineOption(val id: String, val label: String, val moduleId: String)
@@ -24,6 +24,16 @@ object FgEngineRegistry {
     }
 
     @JvmStatic
+    fun anyInstalled(context: Context): Boolean = installedOptions(context).isNotEmpty()
+
+    @JvmStatic
+    fun isInstalled(context: Context, engineId: String): Boolean {
+        val id = FrameGenEngine.normalize(engineId)
+        if (id.isEmpty()) return false
+        return installedOptions(context).any { it.id == id }
+    }
+
+    @JvmStatic
     fun labels(context: Context): Array<String> =
         installedOptions(context).map { it.label }.toTypedArray()
 
@@ -34,30 +44,31 @@ object FgEngineRegistry {
     @JvmStatic
     fun indexOf(context: Context, engineId: String): Int {
         val list = installedOptions(context)
+        if (list.isEmpty()) return -1
         val normalized = FrameGenEngine.normalize(engineId)
-        val idx = list.indexOfFirst { it.id == normalized }
-        return if (idx >= 0) idx else 0
+        return list.indexOfFirst { it.id == normalized }
     }
 
     @JvmStatic
     fun idAt(context: Context, index: Int): String {
         val list = installedOptions(context)
-        if (list.isEmpty()) return FrameGenEngine.TUNING
-        return list.getOrNull(index)?.id ?: list.first().id
+        if (list.isEmpty()) return FrameGenEngine.NONE
+        return list.getOrNull(index)?.id ?: FrameGenEngine.NONE
     }
 
-    /** Prefer the requested engine if installed; otherwise the first installed; else tuning. */
+    /** Installed engine matching [requested], else first installed, else none. */
     @JvmStatic
     fun resolve(context: Context, requested: String): String {
         val opts = installedOptions(context)
-        if (opts.isEmpty()) return FrameGenEngine.normalize(requested)
+        if (opts.isEmpty()) return FrameGenEngine.NONE
         val want = FrameGenEngine.normalize(requested)
-        if (opts.any { it.id == want }) return want
+        if (want.isNotEmpty() && opts.any { it.id == want }) return want
         return opts.first().id
     }
 
     @JvmStatic
-    fun refreshNative(context: Context) {
-        FgNativeBridge.reload(context)
+    @JvmOverloads
+    fun refreshNative(context: Context, preferXpp: Int = FgNativeBridge.PREFER_XPP_AUTO) {
+        FgNativeBridge.reload(context, preferXpp)
     }
 }

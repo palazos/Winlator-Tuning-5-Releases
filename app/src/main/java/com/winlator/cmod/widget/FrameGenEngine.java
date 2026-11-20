@@ -12,16 +12,29 @@ public final class FrameGenEngine {
     public static final String TUNING = "tuning";
     public static final String LSFG = "lsfg";
     public static final String WFG = "wfg";
+    /** No Frame Gen module installed. */
+    public static final String NONE = "";
 
-    /** Fallback when no modules are installed (legacy / empty spinner). */
     public static final String[] IDS = {TUNING, LSFG, WFG};
     public static final String[] LABELS = {"Tuning FG", "LSFG", "WFG"};
 
     private FrameGenEngine() {}
 
     public static String normalize(String engine) {
-        if (LSFG.equals(engine) || WFG.equals(engine)) return engine;
+        if (engine == null || engine.isEmpty()) return NONE;
+        if (LSFG.equals(engine) || WFG.equals(engine) || TUNING.equals(engine)) return engine;
         return TUNING;
+    }
+
+    public static boolean isAvailable(Context context, String engine) {
+        if (context == null) return false;
+        String id = normalize(engine);
+        if (id.isEmpty()) return false;
+        return FgEngineRegistry.isInstalled(context, id);
+    }
+
+    public static boolean anyInstalled(Context context) {
+        return context != null && FgEngineRegistry.anyInstalled(context);
     }
 
     public static int indexOf(String engine) {
@@ -35,31 +48,31 @@ public final class FrameGenEngine {
     }
 
     public static int indexOf(Context context, String engine) {
-        if (context == null) return indexOf(engine);
+        if (context == null) return -1;
         return FgEngineRegistry.indexOf(context, engine);
     }
 
     public static String idAt(Context context, int index) {
-        if (context == null) return idAt(index);
+        if (context == null) return NONE;
         return FgEngineRegistry.idAt(context, index);
     }
 
+    /** Only labels for modules installed on this device. Empty when none. */
     public static String[] labels(Context context) {
-        if (context == null) return LABELS;
-        String[] installed = FgEngineRegistry.labels(context);
-        return installed.length > 0 ? installed : LABELS;
+        if (context == null) return new String[0];
+        return FgEngineRegistry.labels(context);
     }
 
-    /** A shortcut overrides its container. Resolves against installed modules when possible. */
+    /** Raw extra without checking install state. */
     public static String of(Container container, Shortcut shortcut) {
         String containerEngine = container != null ? container.getExtra(KEY, TUNING) : TUNING;
         String engine = shortcut != null ? shortcut.getExtra(KEY, containerEngine) : containerEngine;
         return normalize(engine);
     }
 
+    /** Engine to use now: installed module only; otherwise {@link #NONE}. */
     public static String of(Context context, Container container, Shortcut shortcut) {
-        String raw = of(container, shortcut);
-        if (context == null) return raw;
-        return FgEngineRegistry.resolve(context, raw);
+        if (context == null) return NONE;
+        return FgEngineRegistry.resolve(context, of(container, shortcut));
     }
 }

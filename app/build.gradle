@@ -243,6 +243,7 @@ android {
                 '**/libfg_lsfg.so',
                 '**/libfg_wfg.so',
                 '**/libfg_tuning.so',
+                '**/libfg_tuning_xpp.so',
                 '**/liblsfg_dxbc.so'
             ]
         }

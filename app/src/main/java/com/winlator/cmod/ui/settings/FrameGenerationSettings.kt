@@ -83,11 +83,22 @@ fun FrameGenerationSettings(
     SettingsCard {
         val useWfg = engine == FrameGenEngine.WFG
         val engineLabels = FrameGenEngine.labels(context).toList()
-        val engineIndex = FrameGenEngine.indexOf(context, engine).coerceIn(0, (engineLabels.size - 1).coerceAtLeast(0))
-        val selectedLabel = engineLabels.getOrNull(engineIndex) ?: engineLabels.firstOrNull().orEmpty()
+        if (engineLabels.isEmpty()) {
+            Text(
+                "Install a Frame Generation module from Tuning Modules to enable this.",
+                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return@SettingsCard
+        }
+        val engineIndex = FrameGenEngine.indexOf(context, engine).let { if (it >= 0) it else 0 }
+            .coerceIn(0, engineLabels.lastIndex)
+        val selectedLabel = engineLabels[engineIndex]
         SettingChoice(uiStr(R.string.ui_frame_generation_engine), selectedLabel, engineLabels) { selected ->
             enableAfterImport = false
             val next = FrameGenEngine.idAt(context, engineLabels.indexOf(selected))
+            if (next.isEmpty()) return@SettingChoice
             onEngineChanged(next)
             // Switching to LSFG must not arm it without its imported shaders.
             if (next == FrameGenEngine.LSFG && enabled && !refreshStatus()) onEnabledChanged(false)
