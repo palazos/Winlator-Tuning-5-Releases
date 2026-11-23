@@ -5,6 +5,7 @@ object ModuleIds {
     const val FG_TUNING = "fg-tuning"
     const val FG_LSFG = "fg-lsfg"
     const val FG_WFG = "fg-wfg"
+    const val TOUCHSIM = "touchsim"
 
     val FRAME_GEN_IDS = listOf(FG_TUNING, FG_LSFG, FG_WFG)
 }

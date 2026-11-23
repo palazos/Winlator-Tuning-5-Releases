@@ -49,6 +49,8 @@ object ModuleInstaller {
         // Tear down runtime first so files are not held open (mapped .so / dex).
         if (moduleId == ModuleIds.VPN) {
             com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
+        } else if (moduleId == ModuleIds.TOUCHSIM) {
+            com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
         } else {
             com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         }

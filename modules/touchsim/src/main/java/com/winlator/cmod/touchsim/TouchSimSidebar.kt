@@ -9,7 +9,6 @@ import android.widget.ArrayAdapter
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
-import com.winlator.cmod.R
 import com.winlator.cmod.widget.SeekBar
 
 object TouchSimSidebar {
@@ -33,6 +32,13 @@ object TouchSimSidebar {
     private var scrollBar: SeekBar? = null
     private var persistence: Persistence? = null
 
+    private fun <T : View> Activity.findId(name: String): T? {
+        val id = resources.getIdentifier(name, "id", packageName)
+        if (id == 0) return null
+        @Suppress("UNCHECKED_CAST")
+        return findViewById(id) as? T
+    }
+
     @JvmStatic
     fun attach(
         activity: Activity,
@@ -44,15 +50,15 @@ object TouchSimSidebar {
         initialScrollSensitivity: Int,
         persistence: Persistence?
     ) {
-        val card = activity.findViewById<View>(R.id.LLTouchSim)
-        val touch = activity.findViewById<Switch>(R.id.SWTouchSim)
-        val auto = activity.findViewById<Switch>(R.id.SWTouchSimAutoclick)
-        val row = activity.findViewById<View>(R.id.LLTouchSimButton)
-        val label = activity.findViewById<TextView>(R.id.TVTouchSimButton)
-        val spinner = activity.findViewById<Spinner>(R.id.SPTouchSimButton)
-        val invert = activity.findViewById<Switch>(R.id.SWTouchSimScrollInvert)
-        val scrollText = activity.findViewById<TextView>(R.id.TVTouchSimScroll)
-        val sensitivity = activity.findViewById<SeekBar>(R.id.SBTouchSimScroll)
+        val card = activity.findId<View>("LLTouchSim")
+        val touch = activity.findId<Switch>("SWTouchSim")
+        val auto = activity.findId<Switch>("SWTouchSimAutoclick")
+        val row = activity.findId<View>("LLTouchSimButton")
+        val label = activity.findId<TextView>("TVTouchSimButton")
+        val spinner = activity.findId<Spinner>("SPTouchSimButton")
+        val invert = activity.findId<Switch>("SWTouchSimScrollInvert")
+        val scrollText = activity.findId<TextView>("TVTouchSimScroll")
+        val sensitivity = activity.findId<SeekBar>("SBTouchSimScroll")
         touchSwitch = touch
         autoSwitch = auto
         buttonRow = row
@@ -66,6 +72,7 @@ object TouchSimSidebar {
             card?.visibility = View.GONE
             return
         }
+        card?.visibility = View.VISIBLE
 
         // Remember autoclick even while the mode is off, so the next enable restores it.
         TouchSimSession.setAutoClick(initialAuto)
@@ -143,8 +150,6 @@ object TouchSimSidebar {
                 // Relative mode sends clicks through WinHandler at (0, 0), so the
                 // absolute pointer would not land on the touch.
                 restoreRelative = relativeSwitch?.isChecked == true
-                // Let the switch listener turn relative mode off. Swallowing it
-                // left clicks on the Win32 cursor while the X pointer still moved.
                 if (restoreRelative && relativeSwitch != null) {
                     relativeSwitch.isChecked = false
                 }

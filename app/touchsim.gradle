@@ -1,0 +1,56 @@
+// Build the on-demand TouchSim package: module.json + runtime.jar (classes.dex).
+
+def touchsimOutDir = new File(layout.buildDirectory.get().asFile, "touchsim")
+def touchsimDexDir = new File(touchsimOutDir, "dex")
+def touchsimRuntimeJar = new File(touchsimOutDir, "runtime.jar")
+def touchsimModuleJson = rootProject.file("modules/touchsim/packaging/module.json")
+def touchsimClassesJar = rootProject.file(
+    "modules/touchsim/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar"
+)
+
+def buildToolsDir = new File(android.sdkDirectory, "build-tools").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+def d8Path = buildToolsDir != null ? new File(buildToolsDir, "d8").absolutePath : "d8"
+
+tasks.register("buildTouchsimModuleDex", Exec) {
+    dependsOn(":modules:touchsim:bundleLibCompileToJarDebug")
+    inputs.file(touchsimClassesJar)
+    outputs.dir(touchsimDexDir)
+    doFirst {
+        touchsimDexDir.mkdirs()
+        touchsimDexDir.listFiles()?.each { it.delete() }
+    }
+    workingDir touchsimDexDir
+    commandLine = [
+        d8Path,
+        "--min-api", "28",
+        "--output", touchsimDexDir.absolutePath,
+        touchsimClassesJar.absolutePath
+    ]
+}
+
+tasks.register("packageTouchsimRuntimeJar") {
+    dependsOn("buildTouchsimModuleDex")
+    inputs.dir(touchsimDexDir)
+    outputs.file(touchsimRuntimeJar)
+    doLast {
+        def dex = new File(touchsimDexDir, "classes.dex")
+        if (!dex.isFile()) throw new GradleException("d8 did not produce classes.dex for touchsim")
+        ant.zip(destfile: touchsimRuntimeJar, duplicate: "preserve") {
+            fileset(file: dex)
+        }
+    }
+}
+
+tasks.register("packageTouchsimModule", Zip) {
+    dependsOn("packageTouchsimRuntimeJar")
+    archiveFileName = "touchsim-module.zip"
+    destinationDirectory = touchsimOutDir
+    from(touchsimModuleJson) { rename { "module.json" } }
+    from(touchsimRuntimeJar)
+}
+
+tasks.register("cleanTouchsimModuleAsset", Delete) {
+    delete file("src/main/assets/tuning-modules/touchsim-module.zip")
+}
+
+preBuild.dependsOn("packageTouchsimModule", "cleanTouchsimModuleAsset")

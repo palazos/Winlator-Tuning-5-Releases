@@ -1,0 +1,14 @@
+{
+  "moduleId": "touchsim",
+  "version": "0.1.0",
+  "minProductVersion": 23,
+  "displayName": "Touch Screen Simulation",
+  "description": "Absolute touch-to-pointer for strategy games without native touch support.",
+  "engineSlot": null,
+  "requires": [],
+  "conflicts": [],
+  "provides": ["touch-sim"],
+  "uiContributions": [],
+  "dex": ["runtime.jar"],
+  "nativeLibs": []
+}

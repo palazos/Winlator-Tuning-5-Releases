@@ -105,8 +105,8 @@ import com.winlator.cmod.widget.WinlatorHUD;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.widget.LogView;
 import com.winlator.cmod.widget.MagnifierView;
-import com.winlator.cmod.touchsim.TouchSimSession;
-import com.winlator.cmod.touchsim.TouchSimSidebar;
+import com.winlator.cmod.modules.runtime.TouchSimBridge;
+import com.winlator.cmod.touchsim.api.TouchSimPersistence;
 import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.widget.XServerRendererView;
 import com.winlator.cmod.widget.XServerView;
@@ -763,12 +763,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 } catch (NumberFormatException ignored) {
                 }
             }
-            TouchSimSidebar.attach(this, savedRelativeMouse, "1".equals(gameExtra("touchSim")),
+            TouchSimBridge.attachSidebar(this, savedRelativeMouse, "1".equals(gameExtra("touchSim")),
                     savedAutoClick == null || "1".equals(savedAutoClick),
                     "right".equals(gameExtra("touchSimButton")),
                     "1".equals(gameExtra("touchSimScrollInvert")),
                     scrollSensitivity,
-                    new TouchSimSidebar.Persistence() {
+                    new TouchSimPersistence() {
                         @Override
                         public void onTouchEnabled(boolean enabled) {
                             gameExtraPut("touchSim", enabled ? "1" : null);
@@ -1801,7 +1801,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 if (xServer != null)
                     xServer.setRelativeMouseMovement(isRelativeMouseMovement);
                 gameExtraPut("enableRelativeMouse", checked ? "1" : null);
-                TouchSimSidebar.onRelativeMouseChanged(checked);
+                TouchSimBridge.onRelativeMouseChanged(checked);
             });
         }
 
@@ -3373,7 +3373,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         boolean proton11 = wineInfo != null && wineInfo.identifier() != null
                 && wineInfo.identifier().contains("proton-11");
         boolean profile = inputControlsView != null && inputControlsView.getVisibility() == View.VISIBLE;
-        TouchSimSession.setWin32Buttons(proton11 || profile);
+        TouchSimBridge.setWin32Buttons(proton11 || profile);
     }
 
     private void showInputControls(ControlsProfile profile) {

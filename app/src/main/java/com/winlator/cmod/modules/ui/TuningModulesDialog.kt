@@ -56,6 +56,8 @@ import com.winlator.cmod.modules.ModuleInstaller
 import com.winlator.cmod.modules.ModuleRegistry
 import com.winlator.cmod.modules.ModuleReleaseMeta
 import com.winlator.cmod.modules.ModuleStore
+import com.winlator.cmod.modules.ModuleIds
+import com.winlator.cmod.modules.runtime.TouchSimBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
 import com.winlator.cmod.ui.theme.WinZTheme
 import kotlinx.coroutines.Dispatchers
@@ -205,8 +207,13 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                             when (result) {
                                                 is ModuleInstallResult.Ok -> {
                                                     error = ""
-                                                    VpnBridge.attach(context)
-                                                    VpnBridge.ensureNativeLoaded()
+                                                    when (entry.moduleId) {
+                                                        ModuleIds.VPN -> {
+                                                            VpnBridge.attach(context)
+                                                            VpnBridge.ensureNativeLoaded()
+                                                        }
+                                                        ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
+                                                    }
                                                     (context as? ComponentActivity)?.invalidateOptionsMenu()
                                                 }
                                                 is ModuleInstallResult.Err -> error = result.message
@@ -224,7 +231,10 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                             when (result) {
                                                 is ModuleInstallResult.Ok -> {
                                                     error = ""
-                                                    VpnBridge.noteUnloaded()
+                                                    when (entry.moduleId) {
+                                                        ModuleIds.VPN -> VpnBridge.noteUnloaded()
+                                                        ModuleIds.TOUCHSIM -> TouchSimBridge.noteUnloaded()
+                                                    }
                                                     (context as? ComponentActivity)?.invalidateOptionsMenu()
                                                 }
                                                 is ModuleInstallResult.Err -> error = result.message

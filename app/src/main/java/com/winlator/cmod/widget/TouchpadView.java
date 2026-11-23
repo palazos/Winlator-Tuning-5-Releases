@@ -18,7 +18,7 @@ import android.widget.FrameLayout;
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.R;
-import com.winlator.cmod.touchsim.TouchSimSession;
+import com.winlator.cmod.modules.runtime.TouchSimBridge;
 import com.winlator.cmod.core.AppUtils;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
@@ -182,7 +182,7 @@ public class TouchpadView extends View {
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS) {
             return handleStylusEvent(event);
         }
-        if (TouchSimSession.handle(event, xServer, this::mapToGuest)) return true;
+        if (TouchSimBridge.handleTouch(getContext(), event, xServer, this::mapToGuest)) return true;
         if (isTouchscreenMode) {
             return handleTouchscreenEvent(event);
         }
