@@ -1,9 +1,9 @@
 {
   "moduleId": "controller-improves",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minProductVersion": 23,
   "displayName": "Tuning Controller Improves",
-  "description": "Dildo. Keeps each game's on-screen profile, opacity, visibility, timeout and haptics. Haptics follow the sidebar switch and do not buzz the Dynamic Stick. Gamepads already connected get a slot before Wine starts, and a pad plugged in later is assigned immediately. The profile editor stays the one from Ludashi.",
+  "description": "Dildo Controller Impl. Keeps each game's on-screen profile, opacity, visibility, timeout and haptics. Haptics follow the sidebar switch and do not buzz the Dynamic Stick. Gamepads already connected get a slot before Wine starts, and a pad plugged in later is assigned immediately. Several controllers can be hot-swapped.",
   "engineSlot": null,
   "requires": [],
   "conflicts": [],
