@@ -300,7 +300,7 @@ public class ShortcutsFragment extends Fragment {
         // Scan games / Remove all live in the "More" popup: with every action in the
         // bar the portrait toolbar overflows and pushes the search icon out of view.
         MenuItem modulesItem = menu.add(0, com.winlator.cmod.modules.ui.TuningModulesEntry.MENU_ID, 4, "Tuning Modules");
-        modulesItem.setIcon(R.drawable.ic_settings);
+        com.winlator.cmod.modules.ui.TuningModulesEntry.bindMenuItem(modulesItem, requireContext());
         modulesItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
         int order = 5;

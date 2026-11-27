@@ -102,6 +102,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
+import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.ui.ModuleLibraryToolbarIcons
 import com.winlator.cmod.modules.ui.TuningModulesTopIcon
 import kotlinx.coroutines.Dispatchers
@@ -139,8 +140,9 @@ internal fun LibraryRoot(
             changeStores(if (steamFilterAvailable) 2 else 15)
         }
     }
-    val visible = remember(items, filter, query, storeMask) {
-        val source = filterLibraryStores(filterLibraryItems(items, filter), storeMask)
+    val storesAvailable = StoresBridge.rememberAvailable(context)
+    val visible = remember(items, filter, query, storeMask, storesAvailable) {
+        val source = filterLibraryStores(filterLibraryItems(items, filter), if (storesAvailable) storeMask else 15)
         if (query.isBlank()) source else source.filter { it.name.contains(query, true) }
     }
     val configuration = LocalConfiguration.current
@@ -176,9 +178,9 @@ internal fun LibraryRoot(
                 Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 30.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                LibraryAddGamesChoice("Stores", Icons.Outlined.Storefront) {
+                if (storesAvailable) LibraryAddGamesChoice("Stores", Icons.Outlined.Storefront) {
                     showAddGames.value = false
-                    activity?.let { com.winlator.cmod.modules.runtime.StoresBridge.openHub(it) }
+                    activity?.let { StoresBridge.openHub(it) }
                 }
                 LibraryAddGamesChoice("File Manager", Icons.Outlined.FolderOpen) {
                     showAddGames.value = false
@@ -450,7 +452,7 @@ private fun LibraryFilters(filter: LibraryFilter, select: (LibraryFilter) -> Uni
         listOf(LibraryFilter.All, LibraryFilter.Favorites, LibraryFilter.Recent).forEach { option ->
             LibraryFilterChip(option.name, option == filter) { select(option) }
         }
-        Box {
+        if (StoresBridge.rememberAvailable(context)) Box {
             OutlinedButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                 Icon(Icons.Outlined.SportsEsports, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp)); Text(uiStr(R.string.steam_ui_stores)); Icon(Icons.Outlined.ExpandMore, null)
@@ -467,7 +469,7 @@ private fun LibraryFilters(filter: LibraryFilter, select: (LibraryFilter) -> Uni
                         context.getSharedPreferences("library_compose_state", 0).edit().putBoolean("show-uninstalled", showUninstalled.value).apply()
                     })
                 DropdownMenuItem(text = { Text(uiStr(R.string.gog_manage_stores)) }, onClick = {
-                    expanded = false; com.winlator.cmod.modules.runtime.StoresBridge.openHub(context)
+                    expanded = false; StoresBridge.openHub(context)
                 })
             }
         }

@@ -18,15 +18,25 @@ sealed class ModuleInstallResult {
 object ModuleInstaller {
     private const val TAG = "TuningModules"
 
-    fun install(context: Context, moduleId: String): ModuleInstallResult {
+    fun install(context: Context, moduleId: String, replace: Boolean = false): ModuleInstallResult {
         val app = context.applicationContext
         val entry = ModuleCatalog.find(moduleId)
             ?: ModuleCatalog.load().find { it.moduleId == moduleId }
             ?: return ModuleInstallResult.Err("Unknown module: $moduleId")
 
-        if (ModuleStore.isInstalled(app, moduleId)) {
+        if (!replace && ModuleStore.isInstalled(app, moduleId)) {
             val existing = ModuleStore.readManifest(app, moduleId)
             if (existing != null) return ModuleInstallResult.Ok(existing)
+        }
+        if (replace && moduleId == ModuleIds.VPN &&
+            com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()
+        ) {
+            return ModuleInstallResult.Err("Leave the VPN room before updating this module.")
+        }
+        if (replace && moduleId == ModuleIds.STORES &&
+            com.winlator.cmod.modules.runtime.StoresBridge.isBusy()
+        ) {
+            return ModuleInstallResult.Err("Finish store downloads and close Steam games before updating this module.")
         }
 
         val zip = File(app.cacheDir, "tuning-module-$moduleId.zip")
@@ -34,6 +44,7 @@ object ModuleInstaller {
             if (!downloadRelease(entry, zip) || !zip.isFile) {
                 return ModuleInstallResult.Err("Could not download the module package.")
             }
+            if (replace) releaseRuntime(app, moduleId)
             return installFromZip(app, moduleId, zip)
         } finally {
             zip.delete()
@@ -51,20 +62,7 @@ object ModuleInstaller {
         }
 
         // Tear down runtime first so files are not held open (mapped .so / dex).
-        if (moduleId == ModuleIds.VPN) {
-            com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
-        } else if (moduleId == ModuleIds.TOUCHSIM) {
-            com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
-        } else if (moduleId == ModuleIds.STORES) {
-            com.winlator.cmod.modules.runtime.StoresBridge.purge(app)
-        } else {
-            com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
-        }
-        if (moduleId in ModuleIds.FRAME_GEN_IDS) {
-            com.winlator.cmod.modules.runtime.FgNativeBridge.unload()
-            // Unique mapped copies live under code_cache; free them with the module.
-            com.winlator.cmod.modules.runtime.FgNativeBridge.purgeWorkDirs(app, moduleId)
-        }
+        releaseRuntime(app, moduleId)
 
         // Drop download cache and any leftover zip for this module.
         app.cacheDir.listFiles()
@@ -98,6 +96,22 @@ object ModuleInstaller {
                 nativeLibs = emptyList()
             )
         )
+    }
+
+    private fun releaseRuntime(app: Context, moduleId: String) {
+        if (moduleId == ModuleIds.VPN) {
+            com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
+        } else if (moduleId == ModuleIds.TOUCHSIM) {
+            com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
+        } else if (moduleId == ModuleIds.STORES) {
+            com.winlator.cmod.modules.runtime.StoresBridge.purge(app)
+        } else {
+            com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
+        }
+        if (moduleId in ModuleIds.FRAME_GEN_IDS) {
+            com.winlator.cmod.modules.runtime.FgNativeBridge.unload()
+            com.winlator.cmod.modules.runtime.FgNativeBridge.purgeWorkDirs(app, moduleId)
+        }
     }
 
     private fun installFromZip(context: Context, moduleId: String, zip: File): ModuleInstallResult {

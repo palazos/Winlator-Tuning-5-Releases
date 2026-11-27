@@ -1,6 +1,6 @@
 {
   "moduleId": "stores",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "minProductVersion": 23,
   "displayName": "Stores",
   "description": "Steam, GOG and itch.io libraries, downloads and launch integration.",

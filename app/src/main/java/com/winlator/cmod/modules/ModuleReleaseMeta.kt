@@ -21,21 +21,28 @@ object ModuleReleaseMeta {
     fun fetch(entry: CatalogEntry): Info? {
         cache[entry.moduleId]?.let { return it }
         return runCatching {
-            val size = headContentLength(ModuleCatalog.latestDownloadUrl(entry))
-            if (size < 0) {
-                Log.w(TAG, "No Content-Length for ${entry.moduleId}")
+            val probe = headProbe(ModuleCatalog.latestDownloadUrl(entry))
+            if (probe.bytes < 0 && probe.version == null) {
+                Log.w(TAG, "No release meta for ${entry.moduleId}")
                 return null
             }
-            Info(tagName = null, assetBytes = size).also { cache[entry.moduleId] = it }
+            Info(tagName = probe.version, assetBytes = probe.bytes).also { cache[entry.moduleId] = it }
         }.onFailure {
             Log.w(TAG, "Release meta failed for ${entry.moduleId}: ${it.message}")
         }.getOrNull()
     }
 
-    /** HEAD (or GET with Range) following redirects; returns -1 when unknown. */
-    private fun headContentLength(url: String): Long {
+    private data class Probe(val bytes: Long, val version: String?)
+
+    /**
+     * The first GitHub redirect is `/releases/download/vX.Y.Z/...`. That tag is the
+     * published version. No GitHub API: unauthenticated calls return 403.
+     */
+    private fun headProbe(url: String): Probe {
         var current = url
+        var version: String? = null
         for (hop in 0 until 8) {
+            version = version ?: versionIn(current)
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 10_000
@@ -46,23 +53,30 @@ object ModuleReleaseMeta {
             try {
                 val code = conn.responseCode
                 if (code in 300..399) {
-                    val next = conn.getHeaderField("Location") ?: return -1L
+                    val next = conn.getHeaderField("Location") ?: return Probe(-1L, version)
                     current = if (next.startsWith("http")) next else URL(URL(current), next).toString()
+                    version = version ?: versionIn(current)
                     continue
                 }
                 if (code !in 200..299) {
                     Log.w(TAG, "Release HEAD HTTP $code for $current")
-                    return -1L
+                    return Probe(-1L, version)
                 }
                 val len = conn.contentLengthLong
-                if (len >= 0) return len
-                // Some CDNs omit length on HEAD; try a 1-byte range GET.
-                return rangeContentLength(current)
+                if (len >= 0) return Probe(len, version)
+                return Probe(rangeContentLength(current), version)
             } finally {
                 conn.disconnect()
             }
         }
-        return -1L
+        return Probe(-1L, version)
+    }
+
+    private fun versionIn(url: String): String? {
+        val marker = "/releases/download/"
+        val start = url.indexOf(marker)
+        if (start < 0) return null
+        return url.substring(start + marker.length).substringBefore('/').removePrefix("v").ifBlank { null }
     }
 
     private fun rangeContentLength(url: String): Long {

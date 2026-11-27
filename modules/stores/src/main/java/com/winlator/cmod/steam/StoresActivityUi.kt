@@ -35,7 +35,10 @@ class StoresActivityUi : StoresActivityHost {
             Column(Modifier.fillMaxSize().storeBackground().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.steam_ui_back)) }
-                    Text(uiStr(R.string.steam_ui_stores), style = MaterialTheme.typography.headlineMedium)
+                    Column {
+                        Text(uiStr(R.string.steam_ui_stores), style = MaterialTheme.typography.headlineMedium)
+                        Text("0.1.2", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)

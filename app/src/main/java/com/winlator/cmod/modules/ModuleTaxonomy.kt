@@ -1,0 +1,58 @@
+package com.winlator.cmod.modules
+
+/**
+ * Author is who the feature comes from. Category is the kind of feature.
+ * Catalog fields win; these ids cover the modules already published.
+ */
+object ModuleTaxonomy {
+    const val AUTHOR_OURS = "Palazos"
+    const val AUTHOR_UPSTREAM = "StevenMX"
+    const val AUTHOR_LSFG = "Eden"
+    const val AUTHOR_WFG = "qwertypower"
+
+    const val CATEGORY_FRAME_GEN = "Frame Gen"
+    const val CATEGORY_INPUT = "Input"
+    const val CATEGORY_NETWORK = "Network"
+    const val CATEGORY_STORES = "Stores"
+
+    private val categoryOrder = listOf(
+        CATEGORY_FRAME_GEN,
+        CATEGORY_INPUT,
+        CATEGORY_NETWORK,
+        CATEGORY_STORES
+    )
+
+    fun authorOf(moduleId: String): String = when (moduleId) {
+        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.FG_TUNING -> AUTHOR_OURS
+        ModuleIds.STORES -> AUTHOR_UPSTREAM
+        ModuleIds.FG_LSFG -> AUTHOR_LSFG
+        ModuleIds.FG_WFG -> AUTHOR_WFG
+        else -> ""
+    }
+
+    fun authorRank(name: String): Int = when (name) {
+        AUTHOR_OURS -> 0
+        AUTHOR_UPSTREAM -> 1
+        AUTHOR_LSFG -> 2
+        AUTHOR_WFG -> 3
+        else -> 4
+    }
+
+    fun categoryOf(moduleId: String): String = when (moduleId) {
+        ModuleIds.FG_TUNING, ModuleIds.FG_LSFG, ModuleIds.FG_WFG -> CATEGORY_FRAME_GEN
+        ModuleIds.TOUCHSIM -> CATEGORY_INPUT
+        ModuleIds.VPN -> CATEGORY_NETWORK
+        ModuleIds.STORES -> CATEGORY_STORES
+        else -> "Other"
+    }
+
+    fun sortedCategories(names: Collection<String>): List<String> {
+        val known = categoryOrder.filter { it in names }
+        val extra = names.filter { it !in categoryOrder }.sorted()
+        return known + extra
+    }
+}
+
+fun CatalogEntry.authorLabel(): String = author.ifBlank { ModuleTaxonomy.authorOf(moduleId) }
+
+fun CatalogEntry.categoryLabel(): String = category.ifBlank { ModuleTaxonomy.categoryOf(moduleId) }

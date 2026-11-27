@@ -10,7 +10,9 @@ data class CatalogEntry(
     val displayName: String,
     val description: String,
     val githubRepo: String,
-    val releaseAsset: String
+    val releaseAsset: String,
+    val author: String = "",
+    val category: String = ""
 )
 
 /**
@@ -78,7 +80,9 @@ object ModuleCatalog {
                     displayName = o.optString("displayName").ifBlank { id },
                     description = o.optString("description"),
                     githubRepo = repo,
-                    releaseAsset = asset
+                    releaseAsset = asset,
+                    author = o.optString("author"),
+                    category = o.optString("category")
                 )
             )
         }

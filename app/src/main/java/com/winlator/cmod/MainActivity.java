@@ -97,10 +97,21 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         notificationManager.createNotificationChannel(channel);
     }
 
+    private final Runnable moduleMenuRefresh = this::invalidateOptionsMenu;
+
     @Override
     protected void onResume() {
         super.onResume();
         com.winlator.cmod.modules.runtime.StoresBridge.resumeForLibrary();
+        com.winlator.cmod.modules.ModuleUpdateWatch.addListener(moduleMenuRefresh);
+        invalidateOptionsMenu();
+        com.winlator.cmod.modules.ModuleUpdateWatch.refreshAsync(this);
+    }
+
+    @Override
+    protected void onPause() {
+        com.winlator.cmod.modules.ModuleUpdateWatch.removeListener(moduleMenuRefresh);
+        super.onPause();
     }
 
     @Override

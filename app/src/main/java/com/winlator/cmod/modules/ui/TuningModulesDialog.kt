@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,12 @@ import com.winlator.cmod.modules.ModuleInstaller
 import com.winlator.cmod.modules.ModuleRegistry
 import com.winlator.cmod.modules.ModuleReleaseMeta
 import com.winlator.cmod.modules.ModuleStore
+import com.winlator.cmod.modules.ModuleTaxonomy
+import com.winlator.cmod.modules.ModuleUpdateWatch
+import com.winlator.cmod.modules.ModuleVersions
 import com.winlator.cmod.modules.ModuleIds
+import com.winlator.cmod.modules.authorLabel
+import com.winlator.cmod.modules.categoryLabel
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
@@ -101,6 +107,9 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
     var catalogFailed by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
     var releaseSizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var remoteVersions by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var authorFilter by remember { mutableStateOf<String?>(null) }
+    var categoryFilter by remember { mutableStateOf<String?>(null) }
     var sizesReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(retryTick) {
@@ -108,6 +117,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
         catalogFailed = false
         sizesReady = false
         releaseSizes = emptyMap()
+        remoteVersions = emptyMap()
         val loaded = withContext(Dispatchers.IO) { ModuleCatalog.load() }
         catalog = loaded
         catalogLoading = false
@@ -115,13 +125,42 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
             catalogFailed = true
             return@LaunchedEffect
         }
-        val sizes = withContext(Dispatchers.IO) {
-            loaded.mapNotNull { entry ->
-                ModuleReleaseMeta.fetch(entry)?.let { entry.moduleId to it.assetBytes }
-            }.toMap()
+        val metas = withContext(Dispatchers.IO) {
+            loaded.mapNotNull { entry -> ModuleReleaseMeta.fetch(entry)?.let { entry.moduleId to it } }
         }
-        releaseSizes = sizes
+        releaseSizes = metas.mapNotNull { (id, info) ->
+            if (info.assetBytes >= 0) id to info.assetBytes else null
+        }.toMap()
+        remoteVersions = metas.mapNotNull { (id, info) -> info.tagName?.let { id to it } }.toMap()
         sizesReady = true
+        withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
+    }
+
+    val launchInstall: (String, Boolean) -> Unit = { moduleId, replace ->
+        error = ""
+        busyId = moduleId
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ModuleInstaller.install(context, moduleId, replace)
+            }
+            busyId = null
+            when (result) {
+                is ModuleInstallResult.Ok -> {
+                    error = ""
+                    when (moduleId) {
+                        ModuleIds.VPN -> {
+                            VpnBridge.attach(context)
+                            VpnBridge.ensureNativeLoaded()
+                        }
+                        ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
+                        ModuleIds.STORES -> StoresBridge.attach(context)
+                    }
+                    withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
+                    (context as? ComponentActivity)?.invalidateOptionsMenu()
+                }
+                is ModuleInstallResult.Err -> error = result.message
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -179,72 +218,81 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                         }
                     }
                     else -> {
+                        val authors = catalog.map { it.authorLabel() }.filter { it.isNotBlank() }.distinct()
+                            .sortedWith(compareBy(ModuleTaxonomy::authorRank))
+                        val categories = ModuleTaxonomy.sortedCategories(catalog.map { it.categoryLabel() })
+                        val visible = catalog.filter { entry ->
+                            (authorFilter == null || entry.authorLabel() == authorFilter) &&
+                                (categoryFilter == null || entry.categoryLabel() == categoryFilter)
+                        }
                         Column(
                             Modifier
                                 .weight(1f, fill = false)
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            catalog.forEach { entry ->
-                                val isInstalled = installed.contains(entry.moduleId)
-                                val onDisk = if (isInstalled) ModuleStore.installedSizeBytes(context, entry.moduleId) else 0L
-                                ModuleCard(
-                                    entry = entry,
-                                    installed = isInstalled,
-                                    version = ModuleStore.readManifest(context, entry.moduleId)?.version,
-                                    downloadBytes = releaseSizes[entry.moduleId],
-                                    sizesReady = sizesReady,
-                                    installedBytes = onDisk.takeIf { it > 0L },
-                                    busy = busyId == entry.moduleId,
-                                    enabled = busyId == null,
-                                    onInstall = {
-                                        error = ""
-                                        busyId = entry.moduleId
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) {
-                                                ModuleInstaller.install(context, entry.moduleId)
-                                            }
-                                            busyId = null
-                                            when (result) {
-                                                is ModuleInstallResult.Ok -> {
-                                                    error = ""
-                                                    when (entry.moduleId) {
-                                                        ModuleIds.VPN -> {
-                                                            VpnBridge.attach(context)
-                                                            VpnBridge.ensureNativeLoaded()
-                                                        }
-                                                        ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
-                                                        ModuleIds.STORES -> StoresBridge.attach(context)
-                                                    }
-                                                    (context as? ComponentActivity)?.invalidateOptionsMenu()
-                                                }
-                                                is ModuleInstallResult.Err -> error = result.message
-                                            }
-                                        }
-                                    },
-                                    onUninstall = {
-                                        error = ""
-                                        busyId = entry.moduleId
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) {
-                                                ModuleInstaller.uninstall(context, entry.moduleId)
-                                            }
-                                            busyId = null
-                                            when (result) {
-                                                is ModuleInstallResult.Ok -> {
-                                                    error = ""
-                                                    when (entry.moduleId) {
-                                                        ModuleIds.VPN -> VpnBridge.noteUnloaded()
-                                                        ModuleIds.TOUCHSIM -> TouchSimBridge.noteUnloaded()
-                                                        ModuleIds.STORES -> StoresBridge.noteUnloaded()
-                                                    }
-                                                    (context as? ComponentActivity)?.invalidateOptionsMenu()
-                                                }
-                                                is ModuleInstallResult.Err -> error = result.message
-                                            }
-                                        }
-                                    }
+                            ChoiceRow("Author", authors, authorFilter) { authorFilter = it }
+                            ChoiceRow("Type", categories, categoryFilter) { categoryFilter = it }
+                            if (visible.isEmpty()) {
+                                Text(
+                                    "No modules in this category.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            ModuleTaxonomy.sortedCategories(visible.map { it.categoryLabel() }).forEach { category ->
+                                val inCategory = visible.filter { it.categoryLabel() == category }
+                                if (inCategory.isEmpty()) return@forEach
+                                Text(
+                                    category,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                inCategory.forEach { entry ->
+                                    val isInstalled = installed.contains(entry.moduleId)
+                                    val installedVersion = ModuleStore.readManifest(context, entry.moduleId)?.version
+                                    val remoteVersion = remoteVersions[entry.moduleId]
+                                    val onDisk = if (isInstalled) ModuleStore.installedSizeBytes(context, entry.moduleId) else 0L
+                                    ModuleCard(
+                                        entry = entry,
+                                        installed = isInstalled,
+                                        version = installedVersion,
+                                        remoteVersion = remoteVersion,
+                                        updateAvailable = isInstalled && installedVersion != null && remoteVersion != null &&
+                                            ModuleVersions.isNewer(remoteVersion, installedVersion),
+                                        downloadBytes = releaseSizes[entry.moduleId],
+                                        sizesReady = sizesReady,
+                                        installedBytes = onDisk.takeIf { it > 0L },
+                                        busy = busyId == entry.moduleId,
+                                        enabled = busyId == null,
+                                        onInstall = { launchInstall(entry.moduleId, false) },
+                                        onUpdate = { launchInstall(entry.moduleId, true) },
+                                        onUninstall = {
+                                            error = ""
+                                            busyId = entry.moduleId
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    ModuleInstaller.uninstall(context, entry.moduleId)
+                                                }
+                                                busyId = null
+                                                when (result) {
+                                                    is ModuleInstallResult.Ok -> {
+                                                        error = ""
+                                                        when (entry.moduleId) {
+                                                            ModuleIds.VPN -> VpnBridge.noteUnloaded()
+                                                            ModuleIds.TOUCHSIM -> TouchSimBridge.noteUnloaded()
+                                                            ModuleIds.STORES -> StoresBridge.noteUnloaded()
+                                                        }
+                                                        withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
+                                                        (context as? ComponentActivity)?.invalidateOptionsMenu()
+                                                    }
+                                                    is ModuleInstallResult.Err -> error = result.message
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -263,16 +311,55 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
 }
 
 @Composable
+private fun ChoiceRow(label: String, options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SelectChip("All", selected == null) { onSelect(null) }
+            options.forEach { option ->
+                SelectChip(option, selected == option) { onSelect(option) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+}
+
+@Composable
 private fun ModuleCard(
     entry: CatalogEntry,
     installed: Boolean,
     version: String?,
+    remoteVersion: String?,
+    updateAvailable: Boolean,
     downloadBytes: Long?,
     sizesReady: Boolean,
     installedBytes: Long?,
     busy: Boolean,
     enabled: Boolean,
     onInstall: () -> Unit,
+    onUpdate: () -> Unit,
     onUninstall: () -> Unit
 ) {
     Surface(
@@ -284,9 +371,23 @@ private fun ModuleCard(
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(entry.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(entry.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (updateAvailable) {
+                            Spacer(Modifier.size(6.dp))
+                            ModuleUpdateMark()
+                        }
+                    }
+                    val author = entry.authorLabel()
+                    if (author.isNotBlank()) {
+                        Text(author, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text(
-                        if (installed) "Installed${version?.let { " · $it" } ?: ""}" else "Not installed",
+                        when {
+                            updateAvailable -> "Installed ${version.orEmpty()} · ${remoteVersion.orEmpty()} available"
+                            installed -> "Installed${version?.let { " · $it" } ?: ""}"
+                            else -> "Not installed"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -305,6 +406,13 @@ private fun ModuleCard(
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (installed && updateAvailable) {
+                    OutlinedButton(onClick = onUpdate, enabled = enabled && !busy) {
+                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Update")
+                    }
+                }
                 if (installed) {
                     OutlinedButton(onClick = onUninstall, enabled = enabled && !busy) {
                         Text("Uninstall")
