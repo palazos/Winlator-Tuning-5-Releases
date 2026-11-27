@@ -94,7 +94,7 @@ import com.winlator.cmod.core.GPUInformation
 import com.winlator.cmod.core.GameSaveManager
 import com.winlator.cmod.core.OpenGLDriverDefaults
 import com.winlator.cmod.core.StringUtils
-import com.winlator.cmod.steam.SteamLaunch
+import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.ui.library.GameSaveLocationsButton
 import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.inputcontrols.InputControlsManager
@@ -175,10 +175,10 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     val container: Container = shortcut.container
     val arm64 = container.getWineVersion().contains("arm64ec", true)
     var skipSteamPrerequisites by mutableStateOf(
-        shortcut.getExtra(SteamLaunch.SKIP_PREREQUISITES) == "1"
+        shortcut.getExtra("steamSkipPrerequisites") == "1"
     )
 
-    var name by mutableStateOf(com.winlator.cmod.steam.SteamGames.displayName(shortcut))
+    var name by mutableStateOf(StoresBridge.steamDisplayName(shortcut))
     var screen by mutableStateOf(normalizeResolution(shortcut.getExtra("screenSize", container.getScreenSize())))
     var displayServer by mutableStateOf(
         if (shortcut.getExtra("displayServer", container.getExtra("displayServer", "native")) == "native")
@@ -296,7 +296,7 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     var midiSoundFont by mutableStateOf(shortcut.getExtra("midiSoundFont", container.getMIDISoundFont()))
     var gameSavesEnabled by mutableStateOf(GameSaveManager.isEnabled(shortcut))
     var autoSaveBackup by mutableStateOf(GameSaveManager.isAutoBackupEnabled(shortcut))
-    var execArgs by mutableStateOf(SteamLaunch.gameArguments(shortcut))
+    var execArgs by mutableStateOf(StoresBridge.gameArguments(shortcut))
     var autoMesaGlVersionOverride by mutableStateOf(
         shortcut.getExtra(
             "autoMesaGlVersionOverride",
@@ -578,7 +578,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
             shortcut.getExtra("steamAppId").toIntOrNull()?.let { steamId ->
                 Shortcut(target, java.io.File(target.desktopDir, shortcut.file.name)).apply { putExtra("steamConfigured", "0"); saveData() }
                 context.getSharedPreferences("steam-settings", 0).edit().putInt("steam-container-$steamId", target.id).apply()
-                com.winlator.cmod.steam.SteamGames.changed()
+                StoresBridge.steamGamesChanged()
             }
             Toast.makeText(context, uiStr(R.string.ui_shortcut_copied_to_1_s, target.name), Toast.LENGTH_SHORT).show()
             if (fragment is ShortcutsFragment) fragment.loadShortcutsList()
@@ -765,7 +765,7 @@ private fun ShortcutSteamPatchCard(s: ShortcutEditorStateV2, context: Context) {
             s.extra(SteamPatches.EXTRA, if (on) null else "0")
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    val dir = com.winlator.cmod.steam.SteamGames.directory(context, appId)
+                    val dir = StoresBridge.steamGameDirectory(context, appId) ?: return@runCatching
                     if (on) SteamPatches.apply(dir, appId) else SteamPatches.restore(dir, appId)
                 }
             }
@@ -1053,7 +1053,7 @@ private fun ShortcutCategoryV2(
                 SettingsCard {
                     SettingToggle(uiStr(R.string.steam_skip_prerequisites), s.skipSteamPrerequisites) {
                         s.skipSteamPrerequisites = it
-                        s.extra(SteamLaunch.SKIP_PREREQUISITES, if (it) "1" else null)
+                        s.extra("steamSkipPrerequisites", if (it) "1" else null)
                     }
                 }
             }

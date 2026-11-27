@@ -1,0 +1,90 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    // Distinct from com.winlator.cmod so the generated R does not shadow the app's R in stores packages.
+    namespace 'com.winlator.cmod.storesmodule'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 28
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += ['-opt-in=androidx.compose.material3.ExperimentalMaterial3Api']
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+composeCompiler {
+    includeSourceInformation = false
+}
+
+// Host classes are compiled by :app first and only referenced here; they must not end up in the module dex.
+def appBuild = rootProject.file('app/build')
+// AGP drops raw class directories from the library compile classpath, so pack them into one jar first.
+def hostJar = tasks.register('packStoresHostClasses', Jar) {
+    archiveFileName = 'stores-host-classes.jar'
+    destinationDirectory = layout.buildDirectory.dir('host')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn ':app:compileModulatedDebugKotlin', ':app:compileModulatedDebugJavaWithJavac', ':app:processModulatedDebugResources'
+    from(new File(appBuild, 'tmp/kotlin-classes/modulatedDebug'))
+    from(new File(appBuild, 'intermediates/javac/modulatedDebug/compileModulatedDebugJavaWithJavac/classes'))
+    from({ zipTree(new File(appBuild, 'intermediates/compile_and_runtime_not_namespaced_r_class_jar/modulatedDebug/processModulatedDebugResources/R.jar')) })
+}
+def hostClasses = files(hostJar)
+
+dependencies {
+    implementation project(':modules:stores-api')
+    compileOnly hostClasses
+
+    compileOnly 'com.jakewharton.timber:timber:5.0.1'
+    compileOnly platform('androidx.compose:compose-bom:2025.08.00')
+    compileOnly 'androidx.activity:activity-compose:1.10.1'
+    compileOnly 'androidx.compose.ui:ui'
+    compileOnly 'androidx.compose.material3:material3'
+    compileOnly 'androidx.compose.material:material-icons-extended'
+    compileOnly 'androidx.appcompat:appcompat:1.7.0'
+    compileOnly 'androidx.preference:preference:1.2.1'
+    compileOnly 'com.google.android.material:material:1.4.0'
+    compileOnly 'com.github.luben:zstd-jni:1.5.2-3@aar'
+    compileOnly 'org.tukaani:xz:1.7'
+    compileOnly 'org.jsoup:jsoup:1.18.3'
+    compileOnly 'org.apache.commons:commons-compress:1.20'
+    compileOnly 'androidx.activity:activity-ktx:1.4.0'
+    compileOnly 'androidx.fragment:fragment-ktx:1.4.0'
+    compileOnly 'androidx.recyclerview:recyclerview:1.2.0'
+    compileOnly 'com.squareup.retrofit2:retrofit:2.9.0'
+    compileOnly 'com.squareup.retrofit2:converter-gson:2.9.0'
+    compileOnly 'com.squareup.okhttp3:okhttp:4.9.3'
+    compileOnly 'com.google.code.gson:gson:2.8.8'
+    compileOnly 'com.google.zxing:core:3.5.3'
+    compileOnly 'org.conscrypt:conscrypt-android:2.5.2'
+    compileOnly 'org.bouncycastle:bcprov-jdk15on:1.68'
+    compileOnly 'org.openjsse:openjsse:1.1.7'
+    compileOnly 'com.github.bumptech.glide:glide:4.11.0'
+    compileOnly 'com.kohlschutter.junixsocket:junixsocket-common:2.6.0'
+    compileOnly 'com.kohlschutter.junixsocket:junixsocket-native-common:2.6.0'
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Compile against the app's already-built modulated classes; the app never depends on this module.
+['compileDebugKotlin', 'compileDebugJavaWithJavac'].each { taskName ->
+    tasks.matching { it.name == taskName }.configureEach {
+        dependsOn hostJar
+    }
+}

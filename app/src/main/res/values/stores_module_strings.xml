@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stores_module_required">Install the Stores module from Tuning Modules to use Steam, GOG and itch.io.</string>
+</resources>

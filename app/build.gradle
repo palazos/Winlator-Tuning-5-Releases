@@ -244,7 +244,10 @@ android {
                 '**/libfg_wfg.so',
                 '**/libfg_tuning.so',
                 '**/libfg_tuning_xpp.so',
-                '**/liblsfg_dxbc.so'
+                '**/liblsfg_dxbc.so',
+                // Stores (Steam/GOG/itch) ship in the on-demand stores module.
+                '**/libludashisteam.so',
+                '**/libsteam_optional.so'
             ]
         }
         resources {
@@ -322,6 +325,7 @@ dependencies {
     implementation 'androidx.core:core:1.0.1'
     implementation project(':modules:vpn-api')
     implementation project(':modules:touchsim-api')
+    implementation project(':modules:stores-api')
     implementation 'com.github.bumptech.glide:glide:4.11.0'
     implementation 'com.kohlschutter.junixsocket:junixsocket-common:2.6.0'
     implementation 'com.kohlschutter.junixsocket:junixsocket-native-common:2.6.0'
@@ -351,3 +355,4 @@ tasks.withType(Test).configureEach {
 apply from: 'vpn.gradle'
 apply from: 'fg.gradle'
 apply from: 'touchsim.gradle'
+apply from: 'stores.gradle'

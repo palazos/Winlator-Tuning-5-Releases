@@ -57,6 +57,7 @@ import com.winlator.cmod.modules.ModuleRegistry
 import com.winlator.cmod.modules.ModuleReleaseMeta
 import com.winlator.cmod.modules.ModuleStore
 import com.winlator.cmod.modules.ModuleIds
+import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
 import com.winlator.cmod.ui.theme.WinZTheme
@@ -213,6 +214,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                                             VpnBridge.ensureNativeLoaded()
                                                         }
                                                         ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
+                                                        ModuleIds.STORES -> StoresBridge.attach(context)
                                                     }
                                                     (context as? ComponentActivity)?.invalidateOptionsMenu()
                                                 }
@@ -234,6 +236,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                                     when (entry.moduleId) {
                                                         ModuleIds.VPN -> VpnBridge.noteUnloaded()
                                                         ModuleIds.TOUCHSIM -> TouchSimBridge.noteUnloaded()
+                                                        ModuleIds.STORES -> StoresBridge.noteUnloaded()
                                                     }
                                                     (context as? ComponentActivity)?.invalidateOptionsMenu()
                                                 }

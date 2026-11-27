@@ -162,6 +162,7 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     val activity = context as? MainActivity
+    val storesAvailable = com.winlator.cmod.modules.runtime.StoresBridge.rememberAvailable(context)
     val storage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.data?.getStringExtra("storage_action") == "containers") activity?.navigateToMainDestination(R.id.main_menu_containers)
     }
@@ -190,9 +191,9 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
             item("theme") { WinlatorThemePreferenceCard() }
             item("language") { GroupCard { AppLanguagePreference() } }
 
-            item("stores") {
+            if (storesAvailable) item("stores") {
                 NavigationRow(Icons.Outlined.Storefront, uiStr(R.string.steam_ui_stores), null) {
-                    context.startActivity(Intent(context, com.winlator.cmod.steam.StoresActivity::class.java))
+                    com.winlator.cmod.modules.runtime.StoresBridge.openHub(context)
                 }
             }
             item("environment-title") { SectionTitle(uiStr(R.string.ui_environments)) }

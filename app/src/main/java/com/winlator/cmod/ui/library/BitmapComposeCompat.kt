@@ -178,7 +178,7 @@ internal fun LibraryRoot(
             ) {
                 LibraryAddGamesChoice("Stores", Icons.Outlined.Storefront) {
                     showAddGames.value = false
-                    activity?.startActivity(Intent(activity, com.winlator.cmod.steam.StoresActivity::class.java))
+                    activity?.let { com.winlator.cmod.modules.runtime.StoresBridge.openHub(it) }
                 }
                 LibraryAddGamesChoice("File Manager", Icons.Outlined.FolderOpen) {
                     showAddGames.value = false
@@ -427,14 +427,14 @@ private fun LibraryAddGamesChoice(label: String, icon: ImageVector, onClick: () 
 private fun LibraryStoreLabel(item: LibraryItem, onArtwork: Boolean) {
     val gog = item.shortcutPath.startsWith("gog://")
     val steam = item.shortcutPath.startsWith("steam://")
-    val extra = com.winlator.cmod.stores.LudashiStore.fromPath(item.shortcutPath)
+    val itch = item.shortcutPath.startsWith("itch://")
     val color = if (onArtwork) Color.White.copy(.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-    if (!gog && !steam && extra == null) { Text(item.containerName, color = color, maxLines = 1); return }
+    if (!gog && !steam && !itch) { Text(item.containerName, color = color, maxLines = 1); return }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(shape = RoundedCornerShape(16.dp), color = if (gog) Color(0xFF654080).copy(.75f) else MaterialTheme.colorScheme.surfaceVariant) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(painterResource(if (gog) R.drawable.ic_gog else extra?.icon ?: R.drawable.ic_steam), null, Modifier.size(16.dp), tint = if (gog || extra != null) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (gog) "GOG" else extra?.title ?: "Steam", style = MaterialTheme.typography.labelSmall)
+                Icon(painterResource(if (gog) R.drawable.ic_gog else if (itch) R.drawable.ic_itch else R.drawable.ic_steam), null, Modifier.size(16.dp), tint = if (gog || itch) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (gog) "GOG" else if (itch) "itch.io" else "Steam", style = MaterialTheme.typography.labelSmall)
             }
         }
         Text("· " + uiStr(if (item.containerName.endsWith("· Installed")) R.string.gog_installed else R.string.gog_not_installed), color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -467,7 +467,7 @@ private fun LibraryFilters(filter: LibraryFilter, select: (LibraryFilter) -> Uni
                         context.getSharedPreferences("library_compose_state", 0).edit().putBoolean("show-uninstalled", showUninstalled.value).apply()
                     })
                 DropdownMenuItem(text = { Text(uiStr(R.string.gog_manage_stores)) }, onClick = {
-                    expanded = false; context.startActivity(Intent(context, com.winlator.cmod.steam.StoresActivity::class.java))
+                    expanded = false; com.winlator.cmod.modules.runtime.StoresBridge.openHub(context)
                 })
             }
         }
@@ -621,7 +621,8 @@ internal fun StoreOriginMark(item: LibraryItem) {
     val icon = when {
         item.shortcutPath.startsWith("steam://") || item.steamAppId != null -> R.drawable.ic_steam
         item.shortcutPath.startsWith("gog://") -> R.drawable.ic_gog
-        else -> com.winlator.cmod.stores.LudashiStore.fromPath(item.shortcutPath)?.icon ?: return
+        item.shortcutPath.startsWith("itch://") -> R.drawable.ic_itch
+        else -> return
     }
     Icon(painterResource(icon), null, Modifier.padding(8.dp).size(22.dp), tint = Color.White)
 }

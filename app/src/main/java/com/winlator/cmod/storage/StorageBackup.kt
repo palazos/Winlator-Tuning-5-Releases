@@ -8,7 +8,7 @@ import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.core.ContainerSessionGate
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.ProtonPackageManager
-import com.winlator.cmod.steam.SteamStorage
+import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.xenvironment.ImageFs
 import org.apache.commons.compress.archivers.tar.*
 import org.json.JSONArray
@@ -167,7 +167,7 @@ internal object StorageBackup {
             "steam-record" -> { require(path.matches(Regex("[0-9]+\\.json"))); below(File(context.filesDir, "steam-library"), path) }
             "steam-game", "legacy-steam-game" -> {
                 require(path.isNotBlank() && path !in setOf(".", "..") && '/' !in path && '\\' !in path)
-                below(if (root.getString("kind") == "steam-game") SteamStorage.root(context) else File(context.filesDir, "steam-library/common"), path)
+                below(if (root.getString("kind") == "steam-game") StoresBridge.steamRoot(context) else File(context.filesDir, "steam-library/common"), path)
             }
             "saves", "shortcut", "container-game" -> {
                 val c = ContainerManager(context).containers.firstOrNull { it.id == root.getInt("container") }

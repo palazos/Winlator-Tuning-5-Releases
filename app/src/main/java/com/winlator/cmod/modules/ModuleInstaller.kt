@@ -46,11 +46,17 @@ object ModuleInstaller {
             return ModuleInstallResult.Err("Leave the VPN room before uninstalling this module.")
         }
 
+        if (moduleId == ModuleIds.STORES && com.winlator.cmod.modules.runtime.StoresBridge.isBusy()) {
+            return ModuleInstallResult.Err("Finish store downloads and close Steam games before uninstalling this module.")
+        }
+
         // Tear down runtime first so files are not held open (mapped .so / dex).
         if (moduleId == ModuleIds.VPN) {
             com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
         } else if (moduleId == ModuleIds.TOUCHSIM) {
             com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
+        } else if (moduleId == ModuleIds.STORES) {
+            com.winlator.cmod.modules.runtime.StoresBridge.purge(app)
         } else {
             com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         }
@@ -145,6 +151,9 @@ object ModuleInstaller {
         com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(context, moduleId)
         if (moduleId == ModuleIds.VPN) {
             com.winlator.cmod.modules.runtime.VpnBridge.noteUnloaded()
+        }
+        if (moduleId == ModuleIds.STORES) {
+            com.winlator.cmod.modules.runtime.StoresBridge.noteUnloaded()
         }
         ModuleRegistry.refresh(context)
         if (moduleId in ModuleIds.FRAME_GEN_IDS) {

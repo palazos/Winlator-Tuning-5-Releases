@@ -138,7 +138,7 @@ private fun Sidebar(state: ModernSidebarController) {
                 if (state.opened && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) RailButton(state.selected == R.id.LLSubRooms, { state.select(R.id.LLSubRooms) }, cellSize) {
                     Icon(Icons.Outlined.Groups, "Rooms", Modifier.size(23.dp))
                 }
-                if (com.winlator.cmod.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
+                if (com.winlator.cmod.modules.runtime.StoresBridge.steamSocialEnabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
                     Icon(Icons.Outlined.People, stringResource(R.string.steam_friends))
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = dividerColor())
@@ -164,7 +164,7 @@ private fun Sidebar(state: ModernSidebarController) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val revision = state.revision
-                    if (panel == -310) { if (state.opened) com.winlator.cmod.steam.SteamFriendsScreen() } else if ((panel == R.id.LLSubTaskManager || panel == R.id.LLSubRooms) && source != null) {
+                    if (panel == -310) { if (state.opened) com.winlator.cmod.modules.runtime.StoresBridge.FriendsPanel() } else if ((panel == R.id.LLSubTaskManager || panel == R.id.LLSubRooms) && source != null) {
                         TaskManagerPanel(source, true)
                     } else {
                         Text(stringResource(section.label),

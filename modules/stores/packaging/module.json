@@ -1,0 +1,14 @@
+{
+  "moduleId": "stores",
+  "version": "0.1.0",
+  "minProductVersion": 23,
+  "displayName": "Stores",
+  "description": "Steam, GOG and itch.io libraries, downloads and launch integration.",
+  "engineSlot": null,
+  "requires": [],
+  "conflicts": [],
+  "provides": ["ludashi-stores"],
+  "uiContributions": [],
+  "dex": ["runtime.jar"],
+  "nativeLibs": ["libludashisteam.so"]
+}

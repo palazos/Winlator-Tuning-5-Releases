@@ -1,0 +1,83 @@
+// Build the on-demand Stores package: module.json + runtime.jar (classes.dex) +
+// libludashisteam.so + assets/ludashisteam. The zip is not embedded in the APK.
+
+def storesOutDir = new File(layout.buildDirectory.get().asFile, "stores")
+def storesDexDir = new File(storesOutDir, "dex")
+def storesNativeDir = new File(storesOutDir, "native/arm64-v8a")
+def storesRuntimeJar = new File(storesOutDir, "runtime.jar")
+def storesModuleJson = rootProject.file("modules/stores/packaging/module.json")
+def storesAssetsDir = rootProject.file("modules/stores/packaging/assets")
+def storesClassesJar = rootProject.file(
+    "modules/stores/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar"
+)
+
+def buildToolsDir = new File(android.sdkDirectory, "build-tools").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+def d8Path = buildToolsDir != null ? new File(buildToolsDir, "d8").absolutePath : "d8"
+def androidJar = new File(android.sdkDirectory, "platforms/android-35/android.jar")
+def cxxRoots = [new File(layout.buildDirectory.get().asFile, "intermediates/cxx"), new File(projectDir, ".cxx")]
+
+tasks.register("buildStoresModuleDex", Exec) {
+    dependsOn(":modules:stores:bundleLibCompileToJarDebug")
+    inputs.file(storesClassesJar)
+    outputs.dir(storesDexDir)
+    doFirst {
+        storesDexDir.mkdirs()
+        storesDexDir.listFiles()?.each { it.delete() }
+    }
+    workingDir storesDexDir
+    List<String> cmd = [d8Path, "--min-api", "28", "--output", storesDexDir.absolutePath]
+    if (androidJar.isFile()) cmd += ["--lib", androidJar.absolutePath]
+    cmd << storesClassesJar.absolutePath
+    commandLine = cmd
+}
+
+tasks.register("packageStoresRuntimeJar") {
+    dependsOn("buildStoresModuleDex")
+    inputs.dir(storesDexDir)
+    outputs.file(storesRuntimeJar)
+    doLast {
+        def dex = new File(storesDexDir, "classes.dex")
+        if (!dex.isFile()) throw new GradleException("d8 did not produce classes.dex for stores")
+        ant.zip(destfile: storesRuntimeJar, duplicate: "preserve") {
+            fileset(file: dex)
+        }
+    }
+}
+
+// CMake builds libludashisteam.so for the APK variants, but packaging excludes it from the APK.
+tasks.register("stageStoresNative") {
+    outputs.dir(storesNativeDir)
+    doLast {
+        File found = null
+        cxxRoots.each { root ->
+            if (found != null || !root.exists()) return
+            root.eachFileRecurse { f ->
+                if (f.isFile() && f.name == "libludashisteam.so" && f.path.contains("arm64") &&
+                        (found == null || f.lastModified() > found.lastModified())) {
+                    found = f
+                }
+            }
+        }
+        if (found == null) throw new GradleException("libludashisteam.so not found; build the app native code first")
+        storesNativeDir.mkdirs()
+        new File(storesNativeDir, "libludashisteam.so").bytes = found.bytes
+    }
+}
+
+tasks.register("packageStoresModule", Zip) {
+    dependsOn("stageStoresNative", "packageStoresRuntimeJar")
+    archiveFileName = "stores-module.zip"
+    destinationDirectory = storesOutDir
+    from(storesModuleJson) { rename { "module.json" } }
+    from(storesRuntimeJar)
+    from(storesNativeDir) {
+        into "lib/arm64-v8a"
+        include "libludashisteam.so"
+    }
+    from(storesAssetsDir) { into "assets" }
+}
+
+// Packaged after the app compiles: the module compiles against the app's classes, never the reverse.
+tasks.matching { it.name == "assembleModulatedDebug" }.configureEach {
+    finalizedBy("packageStoresModule")
+}

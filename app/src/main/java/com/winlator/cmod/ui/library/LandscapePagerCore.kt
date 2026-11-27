@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.drawerlayout.widget.DrawerLayout
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
-import com.winlator.cmod.stores.LudashiStore
 import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -211,7 +210,8 @@ private fun LandscapeStoreBadge(item: LibraryItem, modifier: Modifier) {
     val (label, logo) = when {
         item.steamAppId != null || item.shortcutPath.startsWith("steam://") -> "Steam" to R.drawable.ic_steam
         item.shortcutPath.startsWith("gog://") -> "GOG" to R.drawable.ic_gog
-        else -> LudashiStore.fromPath(item.shortcutPath)?.let { it.title to it.icon } ?: return
+        item.shortcutPath.startsWith("itch://") -> "itch.io" to R.drawable.ic_itch
+        else -> return
     }
     Surface(modifier = modifier, shape = CircleShape, color = Color(0xFF171820).copy(alpha = .9f)) {
         Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {

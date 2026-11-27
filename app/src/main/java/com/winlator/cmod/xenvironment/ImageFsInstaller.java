@@ -51,7 +51,7 @@ public abstract class ImageFsInstaller {
     private static void installOptionalGoldberg(Context context) {
         Thread worker = new Thread(() -> {
             try {
-                com.winlator.cmod.steam.SteamGoldberg.INSTANCE.ensureInstalled(context.getApplicationContext());
+                com.winlator.cmod.modules.runtime.StoresBridge.ensureGoldberg(context.getApplicationContext());
             } catch (Exception error) {
                 android.util.Log.w("ImageFsInstaller", "Optional Goldberg installation failed", error);
             }

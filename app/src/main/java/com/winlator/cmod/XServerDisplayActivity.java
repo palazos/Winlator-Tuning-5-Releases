@@ -475,12 +475,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             finish(); return;
         }
         ownsPrefixLease = true;
-        com.winlator.cmod.stores.StoreSessions.pauseForGame();
+        com.winlator.cmod.modules.runtime.StoresBridge.pauseForGame();
         containerManager.activateContainer(container);
 
         if (shortcutPath != null && !shortcutPath.isEmpty()) {
             shortcut = new Shortcut(container, new File(shortcutPath));
-            if (!com.winlator.cmod.steam.SteamLaunch.canLaunch(this, shortcut)) {
+            if (!com.winlator.cmod.modules.runtime.StoresBridge.canLaunch(this, shortcut)) {
                 android.widget.Toast.makeText(this, "Configure the Steam game first, then enable Steam and sign in if required.", android.widget.Toast.LENGTH_LONG).show();
                 finish(); return;
             }
@@ -1053,7 +1053,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }, "CancelGameLaunch").start();
         } else if (shortcut != null && "RealSteam".equals(shortcut.getExtra("steamLaunchMode")) && !shortcut.getExtra("steamAppId").isEmpty()) {
             new Thread(() -> {
-                com.winlator.cmod.steam.SteamCloud.awaitShutdown(this, shortcut);
+                com.winlator.cmod.modules.runtime.StoresBridge.awaitCloudShutdown(this, shortcut);
                 runOnUiThread(this::finishExitAfterSteam);
             }, "SteamCloudShutdown").start();
         } else finishExitAfterSteam();
@@ -1145,11 +1145,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
         if (ownsSteamSessionPause) {
             ownsSteamSessionPause = false;
-            if (shortcut != null && !shortcut.getExtra("steamAppId").isEmpty()) {
-                com.winlator.cmod.steam.SteamSocial.closeGuest();
-                com.winlator.cmod.steam.SteamAchievements.stop();
-            }
-            com.winlator.cmod.steam.SteamSession.endGame(getApplicationContext());
+            boolean steamGame = shortcut != null && !shortcut.getExtra("steamAppId").isEmpty();
+            com.winlator.cmod.modules.runtime.StoresBridge.endGameSession(getApplicationContext(), steamGame);
         }
         super.onDestroy();
     }
@@ -1411,7 +1408,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         if (exiting.get()) return;
-        com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
+        com.winlator.cmod.modules.runtime.StoresBridge.applyLaunch(this, shortcut, envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
         guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
 
@@ -3857,7 +3854,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         String args = "";
 
         if (shortcut != null) {
-            String execArgs = com.winlator.cmod.steam.SteamLaunch.launcherArguments(shortcut);
+            String execArgs = com.winlator.cmod.modules.runtime.StoresBridge.launcherArguments(shortcut);
             execArgs = !execArgs.isEmpty() ? " " + execArgs : "";
 
             if (shortcut.path.endsWith(".lnk")) {

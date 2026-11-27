@@ -104,7 +104,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     @Override
     protected void onResume() {
         super.onResume();
-        com.winlator.cmod.stores.StoreSessions.resumeForLibrary();
+        com.winlator.cmod.modules.runtime.StoresBridge.resumeForLibrary();
     }
 
     @Override
@@ -132,6 +132,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         com.winlator.cmod.ui.toast.ForegroundActivityTracker.install(getApplication());
         com.winlator.cmod.modules.runtime.VpnBridge.attach(this);
         com.winlator.cmod.modules.runtime.TouchSimBridge.attach(this);
+        com.winlator.cmod.modules.runtime.StoresBridge.attach(this);
         com.winlator.cmod.modules.ModuleRegistry.refresh(this);
         com.winlator.cmod.modules.FgEngineRegistry.refreshNative(this);
         orientationLocked = sharedPreferences.getBoolean(PREF_ORIENTATION_LOCKED, false);
@@ -414,7 +415,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
         switch (item.getItemId()) {
             case R.id.main_menu_steam:
-                com.winlator.cmod.steam.SteamLibrary.showMenu(this);
+                com.winlator.cmod.modules.runtime.StoresBridge.showSteamMenu(this);
                 break;
             case R.id.main_menu_shortcuts:
                 show(new ShortcutsFragment(), false);
