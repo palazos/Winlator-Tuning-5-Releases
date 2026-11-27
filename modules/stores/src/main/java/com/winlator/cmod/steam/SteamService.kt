@@ -15,9 +15,7 @@ class SteamServiceHost : StoresServiceHost {
     override fun onCreate(service: Service) {
         if (!SteamSettings.enabled(service)) { service.stopSelf(); return }
         com.winlator.cmod.stores.DownloadNotifications.channel(service, "steam")
-        val open = PendingIntent.getActivity(service, 0, Intent(service, SteamActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        service.startForeground(NOTIFICATION_ID, Notification.Builder(service, "steam").setSmallIcon(R.drawable.ic_steam)
-            .setContentTitle("Ludashi · Steam").setContentText(com.winlator.cmod.ui.uiStr(R.string.ludashi_steam_session)).setContentIntent(open).build())
+        service.startForeground(NOTIFICATION_ID, sessionNotification(service))
     }
     override fun onStartCommand(service: Service, intent: Intent?, flags: Int, startId: Int): Int {
         SteamSession.open(service.applicationContext)
@@ -35,6 +33,20 @@ class SteamServiceHost : StoresServiceHost {
     }
     companion object {
         const val NOTIFICATION_ID = 310
+        private fun sessionNotification(context: Context, message: String? = null): Notification {
+            val intent = if (message == null) Intent(context, SteamActivity::class.java)
+                else com.winlator.cmod.stores.DownloadNotifications.downloadsIntent(context, "Steam")
+            val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            return Notification.Builder(context, "steam").setSmallIcon(R.drawable.ic_steam)
+                .setContentTitle("Ludashi · Steam")
+                .setContentText(message ?: context.getString(R.string.ludashi_steam_session))
+                .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build()
+        }
+        internal fun updateSessionNotification(context: Context, message: String? = null) {
+            runCatching {
+                context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, sessionNotification(context, message))
+            }
+        }
         @JvmStatic fun shutdown(context: Context) {
             // Remove the visible notification before app exit can kill the process.
             context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
@@ -552,7 +564,10 @@ object SteamSession {
                             } finally {
                                 downloading = false
                                 downloadMeter = null
-                                if (!closing) com.winlator.cmod.stores.DownloadNotifications.update(context, SteamServiceHost.NOTIFICATION_ID, "steam", "Steam", name, 0, 0, status, true, false)
+                                if (!closing) {
+                                    SteamServiceHost.updateSessionNotification(context, if (finalized) null else status)
+                                    if (finalized) com.winlator.cmod.stores.DownloadNotifications.completed(context, SteamServiceHost.NOTIFICATION_ID, "steam", "Steam", name)
+                                }
                             }
                             if (finalized) {
                                 runCatching {
@@ -567,7 +582,7 @@ object SteamSession {
                 }, SteamDownloadSettings.processing(SteamDownloadSettings.tier(context)))
         } catch (e: Exception) {
             downloading = false; downloadMeter = null
-            if (!closing) com.winlator.cmod.stores.DownloadNotifications.update(context, SteamServiceHost.NOTIFICATION_ID, "steam", "Steam", name, 0, 0, e.message.orEmpty(), true, false)
+            if (!closing) SteamServiceHost.updateSessionNotification(context, e.message)
             throw e
         }
     }

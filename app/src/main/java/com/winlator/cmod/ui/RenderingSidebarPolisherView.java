@@ -85,7 +85,7 @@ public class RenderingSidebarPolisherView extends View {
 
         styleSpinnerRow(root.findViewById(R.id.SPUpscalerMode), onSurface);
         styleSpinnerRow(root.findViewById(R.id.SPPostFXMode), onSurface);
-
+        styleSpinnerRow(root.findViewById(R.id.SPFrameGenEngine), onSurface);
         restoreCard(root.findViewById(R.id.LLFrameGenOptions), 12);
         styleSwitch(root.findViewById(R.id.SWTuningFrameGen), onSurface, onSurfaceVariant, primary, surfaceVariant);
         styleSpinnerRow(root.findViewById(R.id.SPFrameGenMode), onSurface);

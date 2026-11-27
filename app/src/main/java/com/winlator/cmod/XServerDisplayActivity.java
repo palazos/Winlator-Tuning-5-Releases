@@ -1325,6 +1325,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
+            com.winlator.cmod.core.OpenGLDriverDefaults.migrateAutomaticMesaOverride(container);
+            if (shortcut != null)
+                com.winlator.cmod.core.OpenGLDriverDefaults.migrateAutomaticMesaOverride(shortcut);
             envVars.putAll(container.getEnvVars());
 
             if (shortcut != null)
@@ -1404,7 +1407,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             envVars.put("PULSE_SERVER", rootPath + UnixSocketConfig.PULSE_SERVER_PATH);
             environment.addComponent(
                     new PulseAudioComponent(
-                            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.PULSE_SERVER_PATH)));
+                            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.PULSE_SERVER_PATH), envVars));
         }
 
         if (exiting.get()) return;
@@ -1839,9 +1842,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (btItemToggleFullscreen != null) {
             btItemToggleFullscreen.setOnClickListener(v -> {
                 if (xServerView != null) {
-                    xServerView.toggleFullscreen();
-                    if (touchpadView != null)
-                        touchpadView.toggleFullscreen();
+                    setSidebarDisplayMode(getSidebarDisplayMode() == 0 ? 1 : 0);
                 }
                 drawerLayout.closeDrawers();
             });
@@ -1994,6 +1995,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     public int getSidebarDisplayMode() {
+        if (xServerView != null && xServerView.isIntegerScaling()) return 3;
         return softStretchEnabled && isSidebarSoftStretchSupported() ? 2 : isSidebarFullscreenStretched() ? 1 : 0;
     }
 
@@ -2002,17 +2004,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     public void setSidebarDisplayMode(int mode) {
-        if (xServerView == null || mode < 0 || mode > 2
-                || (mode == 2 && !isSidebarSoftStretchSupported())) return;
+        if (xServerView == null || mode < 0 || mode > 3
+                || (mode >= 2 && !isSidebarSoftStretchSupported())) return;
         boolean newSoft = mode == 2;
+        boolean wasInteger = xServerView.isIntegerScaling();
+        boolean newInteger = mode == 3;
         if (xServerView instanceof VulkanRendererControls)
-            ((VulkanRendererControls) xServerView).setStretchMode(newSoft ? 1 : 0);
+            ((VulkanRendererControls) xServerView).setStretchMode(newInteger ? 2 : newSoft ? 1 : 0);
         softStretchEnabled = newSoft;
-        boolean fullscreen = mode != 0;
-        if (xServerView.isFullscreen() != fullscreen) {
-            xServerView.toggleFullscreen();
-            if (touchpadView != null) touchpadView.toggleFullscreen();
-        }
+        boolean fullscreen = mode == 1 || mode == 2;
+        boolean fullscreenChanged = xServerView.isFullscreen() != fullscreen;
+        if (fullscreenChanged) xServerView.toggleFullscreen();
+        if ((fullscreenChanged || wasInteger != newInteger) && touchpadView != null)
+            touchpadView.toggleFullscreen();
         View softButton = findViewById(R.id.BTItemSoftStretch);
         if (softButton != null) softButton.setSelected(newSoft);
     }
@@ -2345,6 +2349,125 @@ public class XServerDisplayActivity extends AppCompatActivity {
         return shortcut != null ? shortcut.getExtra(key, fallback) : fallback;
     }
 
+    private void saveSidebarFrameGeneration(boolean enabled) {
+        String value = enabled ? "1" : "0";
+        if (shortcut != null) {
+            shortcut.putExtra("frameGen", value);
+            shortcut.saveData();
+        } else if (container != null) {
+            container.putExtra("frameGen", value);
+            container.saveData();
+        }
+    }
+
+    private void saveSidebarFrameGenerationEngine(String engine, boolean enabled) {
+        String value = enabled ? "1" : "0";
+        if (shortcut != null) {
+            shortcut.putExtra("frameGenEngine", engine);
+            shortcut.putExtra("frameGen", value);
+            shortcut.saveData();
+        } else if (container != null) {
+            container.putExtra("frameGenEngine", engine);
+            container.putExtra("frameGen", value);
+            container.saveData();
+        }
+    }
+
+    private void awaitSidebarFrameGeneration(VulkanRendererControls renderer,
+            java.util.function.Consumer<Boolean> completion) {
+        final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        final long deadline = android.os.SystemClock.uptimeMillis() + 5000L;
+        handler.post(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed() || xServerView != renderer) return;
+                boolean pending = renderer instanceof com.winlator.cmod.widget.NativeX11View &&
+                    ((com.winlator.cmod.widget.NativeX11View) renderer).isFrameGenerationTransitionPending();
+                if (!pending) completion.accept(true);
+                else if (android.os.SystemClock.uptimeMillis() >= deadline) completion.accept(false);
+                else handler.postDelayed(this, 50L);
+            }
+        });
+    }
+
+    private void switchSidebarFrameGeneration(VulkanRendererControls renderer, String next,
+            java.util.function.Consumer<Boolean> completion) {
+        final String previous = renderer.getFrameGenerationEngine();
+        final boolean wasEnabled = renderer.isFrameGenerationRequested() ||
+            renderer.isFrameGenerationEnabled();
+        if (next.equals(previous)) {
+            completion.accept(true);
+            return;
+        }
+        // An inactive LSFG selection is allowed without shaders, just like the editor.
+        if (wasEnabled && "lsfg".equals(next) &&
+                LosslessScaling.getStatus(this, true) != LosslessScaling.STATUS_OK) {
+            completion.accept(false);
+            return;
+        }
+
+        // The old engine must be fully disabled before changing its ID. The
+        // native X11 worker drains GPU submissions before acknowledging this.
+        if (!renderer.setFrameGenerationEnabled(false)) {
+            completion.accept(false);
+            return;
+        }
+        awaitSidebarFrameGeneration(renderer, stopped -> {
+            if (!stopped || renderer.isFrameGenerationEnabled()) {
+                renderer.setFrameGenerationEnabled(false);
+                completion.accept(false);
+                return;
+            }
+            renderer.setFrameGenerationEngine(next);
+            if (!next.equals(renderer.getFrameGenerationEngine())) {
+                if (wasEnabled) renderer.setFrameGenerationEnabled(true);
+                completion.accept(false);
+                return;
+            }
+            if (!wasEnabled) {
+                completion.accept(true);
+                return;
+            }
+            boolean requested = renderer.setFrameGenerationEnabled(true);
+            awaitSidebarFrameGeneration(renderer, applied -> {
+                if (requested && applied && renderer.isFrameGenerationEnabled()) {
+                    completion.accept(true);
+                    return;
+                }
+                // Roll back only after the failed/new engine has drained.
+                renderer.setFrameGenerationEnabled(false);
+                awaitSidebarFrameGeneration(renderer, drained -> {
+                    if (!drained || renderer.isFrameGenerationEnabled()) {
+                        completion.accept(false);
+                        return;
+                    }
+                    renderer.setFrameGenerationEngine(previous);
+                    if (previous.equals(renderer.getFrameGenerationEngine()))
+                        renderer.setFrameGenerationEnabled(true);
+                    awaitSidebarFrameGeneration(renderer, restored -> {
+                        if (!restored || !renderer.isFrameGenerationEnabled())
+                            renderer.setFrameGenerationEnabled(false);
+                        completion.accept(false);
+                    });
+                });
+            });
+        });
+    }
+
+    private void saveSidebarFrameGenerationSettings(int multiplier, int targetRate, int flowScale) {
+        String[][] values = {
+            {"frameGenMultiplier", String.valueOf(multiplier)},
+            {"frameGenTargetRate", String.valueOf(targetRate)},
+            {"frameGenFlowScale", String.valueOf(flowScale)}
+        };
+        if (shortcut != null) {
+            for (String[] value : values) shortcut.putExtra(value[0], value[1]);
+            shortcut.saveData();
+        } else if (container != null) {
+            for (String[] value : values) container.putExtra(value[0], value[1]);
+            container.saveData();
+        }
+    }
+
     private void saveSidebarGraphicsState() {
         if (!graphicsControlsReady || container == null) return;
         Switch enabled = findViewById(R.id.SWEnableFSR);
@@ -2412,6 +2535,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         View    btSaveGraphicsPreset = findViewById(R.id.BTSaveGraphicsPreset);
         View    llFrameGenOptions  = findViewById(R.id.LLFrameGenOptions);
         Switch  swEnableFrameGen   = findViewById(R.id.SWEnableFrameGen);
+        Spinner spFrameGenEngine = findViewById(R.id.SPFrameGenEngine);
+        final boolean[] switchingFrameGen = {false};
         if (swEnableFrameGen != null && vkRenderer != null) {
             swEnableFrameGen.setTag(null);
             swEnableFrameGen.setText("wfg".equals(vkRenderer.getFrameGenerationEngine())
@@ -2517,11 +2642,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     String frameGenQualityValue =
                         String.valueOf(frameGenQualityValues[qualityPos]);
                     container.putExtra("frameGen", frameGenEnabledValue);
+                    container.putExtra("frameGenEngine", vkRenderer.getFrameGenerationEngine());
                     container.putExtra("frameGenMultiplier", frameGenMultiplierValue);
                     container.putExtra("frameGenTargetRate", frameGenTargetValue);
                     container.putExtra("frameGenFlowScale", frameGenQualityValue);
                     if (shortcut != null) {
                         shortcut.putExtra("frameGen", frameGenEnabledValue);
+                        shortcut.putExtra("frameGenEngine", vkRenderer.getFrameGenerationEngine());
                         shortcut.putExtra("frameGenMultiplier", frameGenMultiplierValue);
                         shortcut.putExtra("frameGenTargetRate", frameGenTargetValue);
                         shortcut.putExtra("frameGenFlowScale", frameGenQualityValue);
@@ -2587,7 +2714,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     enabled && fixedMultiplier ? View.VISIBLE : View.GONE);
         };
         Runnable applyFrameGenSettings = () -> {
-            if (swEnableFrameGen == null || !swEnableFrameGen.isChecked()) return;
+            if (switchingFrameGen[0] || swEnableFrameGen == null || !swEnableFrameGen.isChecked()) return;
             int modePos = spFrameGenMode != null
                 ? spFrameGenMode.getSelectedItemPosition() : 1;
             int multiplierPos = spFrameGenMultiplier != null
@@ -2604,11 +2731,36 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 frameGenQualityValues[qualityPos]);
         };
 
+        // Opening the sidebar must not overwrite inherited or saved preferences.
+        final int[] previousFrameGenSelections = {
+            spFrameGenMode != null ? spFrameGenMode.getSelectedItemPosition() : -1,
+            spFrameGenMultiplier != null ? spFrameGenMultiplier.getSelectedItemPosition() : -1,
+            spFrameGenQuality != null ? spFrameGenQuality.getSelectedItemPosition() : -1
+        };
+        Runnable onFrameGenSelectionChanged = () -> {
+            int mode = spFrameGenMode != null ? spFrameGenMode.getSelectedItemPosition() : -1;
+            int multiplier = spFrameGenMultiplier != null ? spFrameGenMultiplier.getSelectedItemPosition() : -1;
+            int quality = spFrameGenQuality != null ? spFrameGenQuality.getSelectedItemPosition() : -1;
+            if (mode == previousFrameGenSelections[0] &&
+                multiplier == previousFrameGenSelections[1] &&
+                quality == previousFrameGenSelections[2]) return;
+            previousFrameGenSelections[0] = mode;
+            previousFrameGenSelections[1] = multiplier;
+            previousFrameGenSelections[2] = quality;
+            if (swEnableFrameGen != null && swEnableFrameGen.isChecked()) {
+                applyFrameGenSettings.run();
+                saveSidebarFrameGenerationSettings(
+                    vkRenderer.getFrameGenerationMultiplier(),
+                    vkRenderer.getFrameGenerationTargetRate(),
+                    vkRenderer.getFrameGenerationFlowScale());
+            }
+        };
+
         if (spFrameGenMode != null) {
             spFrameGenMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
                     updateFrameGenVisibility.run();
-                    applyFrameGenSettings.run();
+                    onFrameGenSelectionChanged.run();
                 }
                 @Override public void onNothingSelected(AdapterView<?> p) {}
             });
@@ -2616,7 +2768,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         AdapterView.OnItemSelectedListener applyFrameGenSelection =
             new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                    applyFrameGenSettings.run();
+                    onFrameGenSelectionChanged.run();
                 }
                 @Override public void onNothingSelected(AdapterView<?> p) {}
             };
@@ -2628,7 +2780,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (swEnableFrameGen != null) {
             final boolean[] updatingFrameGenSwitch = {false};
             swEnableFrameGen.setOnCheckedChangeListener((button, checked) -> {
-                if (updatingFrameGenSwitch[0]) return;
+                if (updatingFrameGenSwitch[0] || switchingFrameGen[0]) return;
                 if (checked && !"wfg".equals(vkRenderer.getFrameGenerationEngine()) && LosslessScaling.getStatus(this, true) !=
                         LosslessScaling.STATUS_OK) {
                     updatingFrameGenSwitch[0] = true;
@@ -2652,10 +2804,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 }
                 updateFrameGenVisibility.run();
                 if (checked) applyFrameGenSettings.run();
+                saveSidebarFrameGeneration(checked);
                 Log.i("XServerDisplayActivity",
-                    "LSFG runtime toggle: " + (checked ? "enabled" : "disabled"));
+                    vkRenderer.getFrameGenerationEngine() + " runtime toggle: " + (checked ? "enabled" : "disabled"));
             });
             vkRenderer.setOnFrameGenerationStateChangedListener(() -> {
+                if (switchingFrameGen[0]) return;
                 updatingFrameGenSwitch[0] = true;
                 swEnableFrameGen.setChecked(vkRenderer.isFrameGenerationRequested());
                 updatingFrameGenSwitch[0] = false;
@@ -2665,6 +2819,50 @@ public class XServerDisplayActivity extends AppCompatActivity {
             updatingFrameGenSwitch[0] = true;
             swEnableFrameGen.setChecked(vkRenderer.isFrameGenerationRequested());
             updatingFrameGenSwitch[0] = false;
+
+            if (spFrameGenEngine != null) {
+                ArrayAdapter<String> adapter = createSidebarSpinnerAdapter(new String[]{"LSFG", "WFG"});
+                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                spFrameGenEngine.setAdapter(adapter);
+                spFrameGenEngine.setSelection("wfg".equals(vkRenderer.getFrameGenerationEngine()) ? 1 : 0, false);
+                spFrameGenEngine.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                    @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                        if (switchingFrameGen[0]) return;
+                        String next = pos == 1 ? "wfg" : "lsfg";
+                        if (next.equals(vkRenderer.getFrameGenerationEngine())) return;
+                        if (vkRenderer.isFrameGenerationRequested() && "lsfg".equals(next) &&
+                                LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.STATUS_OK) {
+                            spFrameGenEngine.setSelection(1, false);
+                            Toast.makeText(XServerDisplayActivity.this,
+                                "Import a valid Lossless.dll in the container settings first.",
+                                Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        switchingFrameGen[0] = true;
+                        View[] controls = {spFrameGenEngine, swEnableFrameGen, spFrameGenMode,
+                            spFrameGenMultiplier, spFrameGenQuality, btSaveGraphicsPreset};
+                        for (View control : controls) if (control != null) control.setEnabled(false);
+                        switchSidebarFrameGeneration(vkRenderer, next, success -> {
+                            String selected = vkRenderer.getFrameGenerationEngine();
+                            boolean requested = vkRenderer.isFrameGenerationRequested();
+                            updatingFrameGenSwitch[0] = true;
+                            spFrameGenEngine.setSelection("wfg".equals(selected) ? 1 : 0, false);
+                            swEnableFrameGen.setText("wfg".equals(selected)
+                                ? "WFG Frame Generation" : getString(R.string.sidebar_lsfg_frame_generation));
+                            swEnableFrameGen.setChecked(requested);
+                            updatingFrameGenSwitch[0] = false;
+                            switchingFrameGen[0] = false;
+                            for (View control : controls) if (control != null) control.setEnabled(true);
+                            updateFrameGenVisibility.run();
+                            saveSidebarFrameGenerationEngine(selected, requested);
+                            if (modernSidebar != null) modernSidebar.onRuntimeStatusChanged();
+                            if (!success) Toast.makeText(XServerDisplayActivity.this,
+                                R.string.sidebar_frame_generation_switch_failed, Toast.LENGTH_LONG).show();
+                        });
+                    }
+                    @Override public void onNothingSelected(AdapterView<?> p) {}
+                });
+            }
         }
         updateFrameGenVisibility.run();
 
@@ -3433,21 +3631,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
-    private boolean isMesaGlVersionOverrideManual() {
-        if (shortcut != null) {
-            String shortcutEnvironment = shortcut.getExtra("envVars", "");
-            EnvVars shortcutEnvVars = new EnvVars(shortcutEnvironment);
-            if (shortcutEnvVars.has("MESA_GL_VERSION_OVERRIDE")) {
-                return !"1".equals(shortcut.getExtra("autoMesaGlVersionOverride", "0"));
-            }
-        }
-
-        if (container == null) return false;
-        EnvVars containerEnvVars = new EnvVars(container.getEnvVars());
-        return containerEnvVars.has("MESA_GL_VERSION_OVERRIDE")
-                && !"1".equals(container.getExtra("autoMesaGlVersionOverride", "0"));
-    }
-
     private void applyOpenGLDriverEnvVars() {
         boolean freedreno = "freedreno".equals(getSelectedOpenGLDriver());
 
@@ -3456,17 +3639,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
         envVars.put("MESA_LOADER_DRIVER_OVERRIDE", freedreno ? "kgsl" : "zink");
 
         if (freedreno) {
-            if (!envVars.has("MESA_GL_VERSION_OVERRIDE")) envVars.put("MESA_GL_VERSION_OVERRIDE", "3.3");
             envVars.remove("ZINK_DESCRIPTORS");
             envVars.remove("ZINK_DEBUG");
             envVars.remove("ZINK_INLINE_UNIFORMS");
             if (!envVars.has("FD_MESA_DEBUG")) envVars.put("FD_MESA_DEBUG", "hiprio,sysmem");
             if (!envVars.has("vblank_mode")) envVars.put("vblank_mode", "0");
         } else {
-            if (!isMesaGlVersionOverrideManual()
-                    && "3.3".equals(envVars.get("MESA_GL_VERSION_OVERRIDE"))) {
-                envVars.remove("MESA_GL_VERSION_OVERRIDE");
-            }
             if (!envVars.has("ZINK_DESCRIPTORS")) envVars.put("ZINK_DESCRIPTORS", "lazy");
             if (!envVars.has("ZINK_DEBUG")) envVars.put("ZINK_DEBUG", "compact");
         }

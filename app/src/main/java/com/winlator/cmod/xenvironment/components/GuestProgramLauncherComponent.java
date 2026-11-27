@@ -425,7 +425,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         execEnvVars.put("ANDROID_SYSVSHM_SERVER", rootDir.getPath() + UnixSocketConfig.SYSVSHM_SERVER_PATH);
 
         ConnectivityManager connectivityManager = (ConnectivityManager) context.getSystemService(Service.CONNECTIVITY_SERVICE);
-        execEnvVars.put("ANDROID_RESOLV_DNS", resolvePrimaryDns(connectivityManager));
+        execEnvVars.put("ANDROID_RESOLV_DNS", connectivityManager == null ? "8.8.4.4" : resolvePrimaryDns(connectivityManager));
         execEnvVars.put("WINE_NEW_NDIS", "1");
 
         String ld_preload = "";
