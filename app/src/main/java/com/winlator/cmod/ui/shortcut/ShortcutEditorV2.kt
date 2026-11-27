@@ -726,7 +726,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
 @Composable
 private fun ShortcutSteamPatchCard(s: ShortcutEditorStateV2, context: Context) {
     val appId = s.shortcut.getExtra("steamAppId").toIntOrNull() ?: return
-    val summary = SteamPatches.summary(appId) ?: return
+    val summary = SteamPatches.summaryText(appId) ?: return
     val scope = rememberCoroutineScope()
     var enabled by remember(s.shortcut.file.path) { mutableStateOf(SteamPatches.enabled(s.shortcut)) }
     SettingsCard {
@@ -742,7 +742,7 @@ private fun ShortcutSteamPatchCard(s: ShortcutEditorStateV2, context: Context) {
         }
         SettingsDivider()
         Text(
-            uiStr(summary) + if (enabled) "\n" + uiStr(R.string.steampatches_off_note) else "",
+            summary + if (enabled) "\n" + uiStr(R.string.steampatches_off_note) else "",
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant

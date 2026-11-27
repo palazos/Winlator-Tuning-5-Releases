@@ -7,6 +7,7 @@ object ModuleIds {
     const val FG_WFG = "fg-wfg"
     const val TOUCHSIM = "touchsim"
     const val STORES = "stores"
+    const val STEAMPATCHES = "steampatches"
 
     val FRAME_GEN_IDS = listOf(FG_TUNING, FG_LSFG, FG_WFG)
 }

@@ -12,7 +12,8 @@ data class CatalogEntry(
     val githubRepo: String,
     val releaseAsset: String,
     val author: String = "",
-    val category: String = ""
+    val category: String = "",
+    val requires: List<String> = emptyList()
 )
 
 /**
@@ -82,7 +83,15 @@ object ModuleCatalog {
                     githubRepo = repo,
                     releaseAsset = asset,
                     author = o.optString("author"),
-                    category = o.optString("category")
+                    category = o.optString("category"),
+                    requires = o.optJSONArray("requires")?.let { arr ->
+                        buildList {
+                            for (n in 0 until arr.length()) {
+                                val id = arr.optString(n)
+                                if (id.isNotBlank()) add(id)
+                            }
+                        }
+                    }.orEmpty()
                 )
             )
         }

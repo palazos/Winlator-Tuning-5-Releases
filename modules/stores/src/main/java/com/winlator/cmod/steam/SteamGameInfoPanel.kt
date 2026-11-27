@@ -34,7 +34,7 @@ import java.util.Date
     var showAchievements by remember(id) { mutableStateOf(false) }
     var showInfo by remember(id) { mutableStateOf(false) }
     var showPatch by remember(id) { mutableStateOf(false) }
-    val patchSummary = SteamPatches.summary(id)
+    val patchSummary = SteamPatches.summaryText(id)
     var profileRequested by remember(id) { mutableStateOf(false) }
     var achievementsRequested by remember(id) { mutableStateOf(false) }
     val profileBusy = SteamUserData.busy()
@@ -77,7 +77,7 @@ import java.util.Date
     if (showPatch && patchSummary != null) AlertDialog(
         onDismissRequest = { showPatch = false },
         title = { Text(uiStr(R.string.steampatches_title)) },
-        text = { Text(uiStr(patchSummary)) },
+        text = { Text(patchSummary) },
         confirmButton = { TextButton(onClick = { showPatch = false }) { Text(uiStr(R.string.ui_close)) } }
     )
     if (showAchievements) Dialog(onDismissRequest = { showAchievements = false }) {

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "minProductVersion": 23,
   "displayName": "Touch Screen Simulation",
-  "description": "Absolute touch-to-pointer for strategy games without native touch support.",
+  "description": "For strategy games that have no touch controls. A finger moves the pointer to the exact spot you touch. With autoclick the left button goes down on contact; without it, a short hold clicks and a finger that stays still does not. Two fingers hold the other button while you drag, and opening or closing a pinch turns the scroll wheel. Invert and sensitivity are in the in-game sidebar. Relative mouse stays off while this mode is on.",
   "engineSlot": null,
   "requires": [],
   "conflicts": [],

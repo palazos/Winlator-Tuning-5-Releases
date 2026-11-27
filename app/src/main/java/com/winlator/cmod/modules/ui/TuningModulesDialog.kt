@@ -7,7 +7,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -23,10 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.modules.CatalogEntry
 import com.winlator.cmod.modules.ModuleCatalog
+import com.winlator.cmod.modules.ModuleDependencies
 import com.winlator.cmod.modules.ModuleInstallResult
 import com.winlator.cmod.modules.ModuleInstaller
 import com.winlator.cmod.modules.ModuleRegistry
@@ -63,6 +72,7 @@ import com.winlator.cmod.modules.ModuleVersions
 import com.winlator.cmod.modules.ModuleIds
 import com.winlator.cmod.modules.authorLabel
 import com.winlator.cmod.modules.categoryLabel
+import com.winlator.cmod.modules.runtime.SteamPatchesBridge
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
@@ -154,6 +164,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                         }
                         ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
                         ModuleIds.STORES -> StoresBridge.attach(context)
+                        ModuleIds.STEAMPATCHES -> SteamPatchesBridge.attach(context)
                     }
                     withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
                     (context as? ComponentActivity)?.invalidateOptionsMenu()
@@ -231,11 +242,17 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            ChoiceRow("Origin", authors, authorFilter) { authorFilter = it }
-                            ChoiceRow("Type", categories, categoryFilter) { categoryFilter = it }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterSelect("Origin", authors, authorFilter, Modifier.weight(1f)) {
+                                    authorFilter = it
+                                }
+                                FilterSelect("Type", categories, categoryFilter, Modifier.weight(1f)) {
+                                    categoryFilter = it
+                                }
+                            }
                             if (visible.isEmpty()) {
                                 Text(
-                                    "No modules in this category.",
+                                    "No modules match these filters.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -251,6 +268,12 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                 )
                                 inCategory.forEach { entry ->
                                     val isInstalled = installed.contains(entry.moduleId)
+                                    val missingRequires = ModuleDependencies.missing(context, entry.moduleId, entry.requires)
+                                    val requirementNote = if (!isInstalled && missingRequires.isNotEmpty()) {
+                                        "Requires " + missingRequires.joinToString { ModuleDependencies.displayName(context, it) }
+                                    } else {
+                                        null
+                                    }
                                     val installedVersion = ModuleStore.readManifest(context, entry.moduleId)?.version
                                     val remoteVersion = remoteVersions[entry.moduleId]
                                     val onDisk = if (isInstalled) ModuleStore.installedSizeBytes(context, entry.moduleId) else 0L
@@ -266,6 +289,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                         installedBytes = onDisk.takeIf { it > 0L },
                                         busy = busyId == entry.moduleId,
                                         enabled = busyId == null,
+                                        requirementNote = requirementNote,
                                         onInstall = { launchInstall(entry.moduleId, false) },
                                         onUpdate = { launchInstall(entry.moduleId, true) },
                                         onUninstall = {
@@ -283,6 +307,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                                             ModuleIds.VPN -> VpnBridge.noteUnloaded()
                                                             ModuleIds.TOUCHSIM -> TouchSimBridge.noteUnloaded()
                                                             ModuleIds.STORES -> StoresBridge.noteUnloaded()
+                                                            ModuleIds.STEAMPATCHES -> SteamPatchesBridge.noteUnloaded()
                                                         }
                                                         withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
                                                         (context as? ComponentActivity)?.invalidateOptionsMenu()
@@ -311,38 +336,125 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
 }
 
 @Composable
-private fun ChoiceRow(label: String, options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+private fun FilterSelect(
+    label: String,
+    options: List<String>,
+    selected: String?,
+    modifier: Modifier = Modifier,
+    onSelect: (String?) -> Unit,
+) {
+    if (options.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(
+            onClick = { open = true },
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            SelectChip("All", selected == null) { onSelect(null) }
+            Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        selected ?: "All",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(20.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("All") },
+                leadingIcon = {
+                    if (selected == null) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                    else Spacer(Modifier.size(18.dp))
+                },
+                onClick = {
+                    onSelect(null)
+                    open = false
+                },
+            )
             options.forEach { option ->
-                SelectChip(option, selected == option) { onSelect(option) }
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    leadingIcon = {
+                        if (selected == option) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                        else Spacer(Modifier.size(18.dp))
+                    },
+                    onClick = {
+                        onSelect(option)
+                        open = false
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        )
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelMedium
-        )
+private fun ModuleInfoTip(entry: CatalogEntry, installed: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    val games = if (open && installed && entry.moduleId == ModuleIds.STEAMPATCHES) {
+        SteamPatchesBridge.patchedGames()
+    } else {
+        emptyList()
+    }
+    Box {
+        IconButton(onClick = { open = !open }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Outlined.Info, contentDescription = "About ${entry.displayName}", modifier = Modifier.size(20.dp))
+        }
+        if (open) {
+            Popup(
+                alignment = Alignment.TopEnd,
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .padding(top = 36.dp)
+                        .widthIn(max = 280.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 6.dp,
+                ) {
+                    Column(
+                        Modifier
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(entry.description, style = MaterialTheme.typography.bodySmall)
+                        if (games.isNotEmpty()) {
+                            Text(
+                                "Patched games",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            games.forEach { game ->
+                                Text(game.title, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    game.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -358,6 +470,7 @@ private fun ModuleCard(
     installedBytes: Long?,
     busy: Boolean,
     enabled: Boolean,
+    requirementNote: String? = null,
     onInstall: () -> Unit,
     onUpdate: () -> Unit,
     onUninstall: () -> Unit
@@ -392,12 +505,19 @@ private fun ModuleCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                ModuleInfoTip(entry, installed)
                 if (busy) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(entry.description, style = MaterialTheme.typography.bodyMedium)
+            if (requirementNote != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    requirementNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 sizeLine(installed, downloadBytes, installedBytes, sizesReady),
@@ -418,7 +538,7 @@ private fun ModuleCard(
                         Text("Uninstall")
                     }
                 } else {
-                    OutlinedButton(onClick = onInstall, enabled = enabled && !busy) {
+                    OutlinedButton(onClick = onInstall, enabled = enabled && !busy && requirementNote == null) {
                         Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text(

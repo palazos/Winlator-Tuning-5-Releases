@@ -140,6 +140,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         com.winlator.cmod.modules.runtime.VpnBridge.attach(this);
         com.winlator.cmod.modules.runtime.TouchSimBridge.attach(this);
         com.winlator.cmod.modules.runtime.StoresBridge.attach(this);
+        com.winlator.cmod.modules.runtime.SteamPatchesBridge.attach(this);
         com.winlator.cmod.modules.ModuleRegistry.refresh(this);
         com.winlator.cmod.modules.FgEngineRegistry.refreshNative(this);
         orientationLocked = sharedPreferences.getBoolean(PREF_ORIENTATION_LOCKED, false);

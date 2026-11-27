@@ -38,6 +38,11 @@ object ModuleInstaller {
         ) {
             return ModuleInstallResult.Err("Finish store downloads and close Steam games before updating this module.")
         }
+        val missing = ModuleDependencies.missing(app, moduleId, entry.requires)
+        if (missing.isNotEmpty()) {
+            val names = missing.joinToString { ModuleDependencies.displayName(app, it) }
+            return ModuleInstallResult.Err("Install $names before this module.")
+        }
 
         val zip = File(app.cacheDir, "tuning-module-$moduleId.zip")
         try {
@@ -51,14 +56,24 @@ object ModuleInstaller {
         }
     }
 
-    fun uninstall(context: Context, moduleId: String): ModuleInstallResult {
-        val app = context.applicationContext
+    fun uninstall(context: Context, moduleId: String): ModuleInstallResult =
+        uninstall(context.applicationContext, moduleId, mutableSetOf())
+
+    private fun uninstall(app: Context, moduleId: String, removing: MutableSet<String>): ModuleInstallResult {
+        if (!removing.add(moduleId)) {
+            return removedManifest(moduleId)
+        }
         if (moduleId == ModuleIds.VPN && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) {
             return ModuleInstallResult.Err("Leave the VPN room before uninstalling this module.")
         }
 
         if (moduleId == ModuleIds.STORES && com.winlator.cmod.modules.runtime.StoresBridge.isBusy()) {
             return ModuleInstallResult.Err("Finish store downloads and close Steam games before uninstalling this module.")
+        }
+        // Modules that require this one cannot stay installed without it.
+        for (dependent in ModuleDependencies.dependents(app, moduleId)) {
+            val result = uninstall(app, dependent, removing)
+            if (result is ModuleInstallResult.Err) return result
         }
 
         // Tear down runtime first so files are not held open (mapped .so / dex).
@@ -80,7 +95,11 @@ object ModuleInstaller {
         if (moduleId in ModuleIds.FRAME_GEN_IDS) {
             FgEngineRegistry.refreshNative(app)
         }
-        return ModuleInstallResult.Ok(
+        return removedManifest(moduleId)
+    }
+
+    private fun removedManifest(moduleId: String): ModuleInstallResult.Ok =
+        ModuleInstallResult.Ok(
             ModuleManifest(
                 moduleId = moduleId,
                 version = "",
@@ -96,7 +115,6 @@ object ModuleInstaller {
                 nativeLibs = emptyList()
             )
         )
-    }
 
     private fun releaseRuntime(app: Context, moduleId: String) {
         if (moduleId == ModuleIds.VPN) {
@@ -105,6 +123,8 @@ object ModuleInstaller {
             com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
         } else if (moduleId == ModuleIds.STORES) {
             com.winlator.cmod.modules.runtime.StoresBridge.purge(app)
+        } else if (moduleId == ModuleIds.STEAMPATCHES) {
+            com.winlator.cmod.modules.runtime.SteamPatchesBridge.noteUnloaded()
         } else {
             com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         }
@@ -147,6 +167,12 @@ object ModuleInstaller {
         if (manifest.moduleId != moduleId) {
             target.deleteRecursively()
             return ModuleInstallResult.Err("Module id mismatch (${manifest.moduleId}).")
+        }
+        val missing = ModuleDependencies.missing(context, moduleId, manifest.requires)
+        if (missing.isNotEmpty()) {
+            target.deleteRecursively()
+            val names = missing.joinToString { ModuleDependencies.displayName(context, it) }
+            return ModuleInstallResult.Err("Install $names before this module.")
         }
         for (lib in manifest.nativeLibs) {
             if (ModuleStore.nativeLibFile(context, moduleId, lib) == null) {

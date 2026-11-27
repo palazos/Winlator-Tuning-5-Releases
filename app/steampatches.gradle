@@ -1,0 +1,56 @@
+// Build the on-demand Steam patches package: module.json + runtime.jar (classes.dex).
+
+def steampatchesOutDir = new File(layout.buildDirectory.get().asFile, "steampatches")
+def steampatchesDexDir = new File(steampatchesOutDir, "dex")
+def steampatchesRuntimeJar = new File(steampatchesOutDir, "runtime.jar")
+def steampatchesModuleJson = rootProject.file("modules/steampatches/packaging/module.json")
+def steampatchesClassesJar = rootProject.file(
+    "modules/steampatches/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar"
+)
+
+def buildToolsDir = new File(android.sdkDirectory, "build-tools").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+def d8Path = buildToolsDir != null ? new File(buildToolsDir, "d8").absolutePath : "d8"
+
+tasks.register("buildSteampatchesModuleDex", Exec) {
+    dependsOn(":modules:steampatches:bundleLibCompileToJarDebug")
+    inputs.file(steampatchesClassesJar)
+    outputs.dir(steampatchesDexDir)
+    doFirst {
+        steampatchesDexDir.mkdirs()
+        steampatchesDexDir.listFiles()?.each { it.delete() }
+    }
+    workingDir steampatchesDexDir
+    commandLine = [
+        d8Path,
+        "--min-api", "28",
+        "--output", steampatchesDexDir.absolutePath,
+        steampatchesClassesJar.absolutePath
+    ]
+}
+
+tasks.register("packageSteampatchesRuntimeJar") {
+    dependsOn("buildSteampatchesModuleDex")
+    inputs.dir(steampatchesDexDir)
+    outputs.file(steampatchesRuntimeJar)
+    doLast {
+        def dex = new File(steampatchesDexDir, "classes.dex")
+        if (!dex.isFile()) throw new GradleException("d8 did not produce classes.dex for steampatches")
+        ant.zip(destfile: steampatchesRuntimeJar, duplicate: "preserve") {
+            fileset(file: dex)
+        }
+    }
+}
+
+tasks.register("packageSteampatchesModule", Zip) {
+    dependsOn("packageSteampatchesRuntimeJar")
+    archiveFileName = "steampatches-module.zip"
+    destinationDirectory = steampatchesOutDir
+    from(steampatchesModuleJson) { rename { "module.json" } }
+    from(steampatchesRuntimeJar)
+}
+
+tasks.register("cleanSteampatchesModuleAsset", Delete) {
+    delete file("src/main/assets/tuning-modules/steampatches-module.zip")
+}
+
+preBuild.dependsOn("packageSteampatchesModule", "cleanSteampatchesModuleAsset")
