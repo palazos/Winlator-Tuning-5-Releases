@@ -231,7 +231,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            ChoiceRow("Author", authors, authorFilter) { authorFilter = it }
+                            ChoiceRow("Origin", authors, authorFilter) { authorFilter = it }
                             ChoiceRow("Type", categories, categoryFilter) { categoryFilter = it }
                             if (visible.isEmpty()) {
                                 Text(

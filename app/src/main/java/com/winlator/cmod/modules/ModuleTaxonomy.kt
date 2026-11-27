@@ -1,12 +1,12 @@
 package com.winlator.cmod.modules
 
 /**
- * Author is who the feature comes from. Category is the kind of feature.
+ * Origin is where the feature comes from: Tuning, Ludashi, an emulator, or the author.
  * Catalog fields win; these ids cover the modules already published.
  */
 object ModuleTaxonomy {
-    const val AUTHOR_OURS = "Palazos"
-    const val AUTHOR_UPSTREAM = "StevenMX"
+    const val AUTHOR_OURS = "Tuning"
+    const val AUTHOR_UPSTREAM = "Ludashi"
     const val AUTHOR_LSFG = "Eden"
     const val AUTHOR_WFG = "qwertypower"
 
