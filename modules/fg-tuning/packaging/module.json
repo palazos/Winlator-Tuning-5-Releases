@@ -1,6 +1,6 @@
 {
   "moduleId": "fg-tuning",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minProductVersion": 23,
   "displayName": "Tuning Frame Generation",
   "description": "Tuning FG (Fixed / Dynamic / Power Saver) for Winlator.",
