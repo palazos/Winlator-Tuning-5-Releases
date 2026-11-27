@@ -81,4 +81,11 @@
   <string name="ui_home">"Início"</string>
   <string name="ui_add_to_home">"Adicionar à tela inicial"</string>
   <string name="ui_remove_shortcut_title">"Remover atalho?"</string>
+  <string name="ui_onboarding_modules_title">"Escolher módulos"</string>
+  <string name="ui_onboarding_modules_body">"Escolha os recursos opcionais para instalar agora. Você pode mudar isso depois em Tuning Modules."</string>
+  <string name="ui_onboarding_modules_catalog_failed">"Não foi possível carregar o catálogo de módulos. Verifique a conexão."</string>
+  <string name="ui_onboarding_modules_retry">"Tentar de novo"</string>
+  <string name="ui_onboarding_modules_install">"Instalar"</string>
+  <string name="ui_onboarding_modules_installing">"Instalando %1$s…"</string>
+  <string name="ui_onboarding_modules_requires">"Requer %1$s"</string>
 </resources>

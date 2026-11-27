@@ -159,7 +159,7 @@ object OnboardingComposeHost {
     }
 }
 
-private enum class OnboardingPage { Welcome, Theme, Components, Runtime, Access }
+private enum class OnboardingPage { Welcome, Theme, Components, Runtime, Modules, Access }
 
 private fun prepareInitialContainer(
     activity: ComponentActivity,
@@ -255,9 +255,11 @@ private fun OnboardingFlow(
         it.installed && (it.type == "Wine" || it.type == "Proton") && !it.runtimeIdentifier.isNullOrBlank()
     }
 
+    var advancedPastRuntime by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(containerReady.value, page) {
-        if (!managerMode && page == OnboardingPage.Runtime && containerReady.value) {
-            page = OnboardingPage.Access
+        if (!managerMode && !advancedPastRuntime && page == OnboardingPage.Runtime && containerReady.value) {
+            advancedPastRuntime = true
+            page = OnboardingPage.Modules
         }
     }
 
@@ -303,13 +305,23 @@ private fun OnboardingFlow(
             onContinue = { runtime ->
                 if (ready.value && hasInstalledRuntime && !containerPreparing.value) {
                     cb.onRuntimeSelected(runtime)
-                    prepareInitialContainer(activity, runtime, containerPreparing, containerReady)
+                    if (containerReady.value) {
+                        advancedPastRuntime = true
+                        page = OnboardingPage.Modules
+                    } else {
+                        prepareInitialContainer(activity, runtime, containerPreparing, containerReady)
+                    }
                 }
             }
         )
 
+        OnboardingPage.Modules -> OnboardingModulesScreen(
+            onBack = { page = OnboardingPage.Runtime },
+            onContinue = { page = OnboardingPage.Access }
+        )
+
         OnboardingPage.Access -> OnboardingAccessScreen(
-            back = { page = OnboardingPage.Runtime },
+            back = { page = OnboardingPage.Modules },
             next = { cb.onRequestPermissions() }
         )
     }

@@ -81,4 +81,11 @@
   <string name="ui_home">Home</string>
   <string name="ui_add_to_home">Add to home screen</string>
     <string name="ui_remove_shortcut_title">Remove shortcut?</string>
+  <string name="ui_onboarding_modules_title">Choose modules</string>
+  <string name="ui_onboarding_modules_body">Pick the optional features to install now. You can change this later in Tuning Modules.</string>
+  <string name="ui_onboarding_modules_catalog_failed">Could not load the module catalog. Check your connection.</string>
+  <string name="ui_onboarding_modules_retry">Retry</string>
+  <string name="ui_onboarding_modules_install">Install</string>
+  <string name="ui_onboarding_modules_installing">Installing %1$s…</string>
+  <string name="ui_onboarding_modules_requires">Requires %1$s</string>
 </resources>
