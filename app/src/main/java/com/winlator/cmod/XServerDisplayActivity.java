@@ -3036,6 +3036,21 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
+    /** Panel refresh and its integer divisors down to 30 fps, highest first. */
+    private int[] frameGenTargets() {
+        float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
+        if (!(hz > 1f)) hz = 60f;
+        java.util.ArrayList<Integer> list = new java.util.ArrayList<>();
+        for (int k = 1; k <= 4; k++) {
+            int fps = Math.round(hz / k);
+            if (k > 1 && fps < 30) break;
+            if (list.isEmpty() || list.get(list.size() - 1) != fps) list.add(fps);
+        }
+        int[] out = new int[list.size()];
+        for (int i = 0; i < out.length; i++) out[i] = list.get(i);
+        return out;
+    }
+
     private void setupSidebarFrameGen(final VulkanRendererControls vkRenderer) {
         final View details = findViewById(R.id.LLTuningFrameGenDetails);
         final View tuningGroup = findViewById(R.id.LLTuningFrameGen);
@@ -3045,6 +3060,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final View multiplierRow = findViewById(R.id.LLTuningFrameGenMultiplier);
         final TextView tvModeInfo = findViewById(R.id.TVTuningFrameGenModeInfo);
         final Spinner spQuality = findViewById(R.id.SPTuningFrameGenQuality);
+        final Spinner spTarget = findViewById(R.id.SPTuningFrameGenTarget);
+        final View targetRow = findViewById(R.id.LLTuningFrameGenTarget);
         final TextView tvStats = findViewById(R.id.TVTuningFrameGenStats);
         final Spinner spEngine = findViewById(R.id.SPFrameGenEngine);
         final Switch swOther = findViewById(R.id.SWEnableFrameGen);
@@ -3064,6 +3081,28 @@ public class XServerDisplayActivity extends AppCompatActivity {
             ArrayAdapter<String> a = createSidebarSpinnerAdapter(labels[i]);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spinners[i].setAdapter(a);
+        }
+
+        // Dynamic target: the panel refresh and its integer divisors. The panel
+        // mode is left alone; lower targets hold each image for whole refreshes.
+        final int[] targets = frameGenTargets();
+        if (spTarget != null) {
+            spTarget.setSaveEnabled(false);
+            String[] targetLabels = new String[targets.length];
+            for (int i = 0; i < targets.length; i++) targetLabels[i] = targets[i] + " FPS";
+            ArrayAdapter<String> a = createSidebarSpinnerAdapter(targetLabels);
+            a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            spTarget.setAdapter(a);
+            int saved = 0;
+            try {
+                saved = Integer.parseInt(frameGenGet("graphicsFrameGenTarget", "0"));
+            } catch (NumberFormatException ignored) {
+            }
+            // A saved target the panel no longer offers takes the next lower one.
+            int sel = 0;
+            for (int i = 0; saved > 0 && i < targets.length; i++)
+                if (targets[i] <= saved) { sel = i; break; }
+            spTarget.setSelection(sel, false);
         }
 
         // Re-bind plugins in case install happened after process start / before renderer load.
@@ -3117,18 +3156,29 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 tvModeInfo.setVisibility(mode == 1 ? View.VISIBLE : View.GONE);
             }
             if (multiplierRow != null) multiplierRow.setVisibility(mode == 0 ? View.VISIBLE : View.GONE);
+            if (targetRow != null)
+                targetRow.setVisibility(mode == 1 && spTarget != null && targets.length > 1 ? View.VISIBLE : View.GONE);
         };
         updateModeViews.run();
 
-        final Runnable apply = () -> vkRenderer.setFrameGen(
-            tuningSupported && sw.isChecked() && FrameGenEngine.TUNING.equals(engine[0]),
-            spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition(),
-            spMultiplier.getSelectedItemPosition() + 2);
+        // 0 is the panel refresh, so a later panel change keeps following it.
+        final java.util.function.IntSupplier targetFps = () -> {
+            int i = spTarget != null ? spTarget.getSelectedItemPosition() : 0;
+            return i > 0 && i < targets.length ? targets[i] : 0;
+        };
+        final Runnable apply = () -> {
+            vkRenderer.setFrameGenTarget(targetFps.getAsInt());
+            vkRenderer.setFrameGen(
+                tuningSupported && sw.isChecked() && FrameGenEngine.TUNING.equals(engine[0]),
+                spMode.getSelectedItemPosition(), spQuality.getSelectedItemPosition(),
+                spMultiplier.getSelectedItemPosition() + 2);
+        };
         final Runnable persist = () -> {
             frameGenPut("graphicsFrameGen", sw.isChecked() ? "1" : "0");
             frameGenPut("graphicsFrameGenMode", String.valueOf(spMode.getSelectedItemPosition()));
             frameGenPut("graphicsFrameGenMultiplier", String.valueOf(spMultiplier.getSelectedItemPosition()));
             frameGenPut("graphicsFrameGenMotion", String.valueOf(spQuality.getSelectedItemPosition()));
+            frameGenPut("graphicsFrameGenTarget", String.valueOf(targetFps.getAsInt()));
         };
 
         final Runnable showEngine = () -> {
@@ -3189,6 +3239,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         spMode.setOnItemSelectedListener(changed);
         spMultiplier.setOnItemSelectedListener(changed);
         spQuality.setOnItemSelectedListener(changed);
+        if (spTarget != null) spTarget.setOnItemSelectedListener(changed);
 
         if (tvStats == null) return;
         final Runnable[] poll = new Runnable[1];

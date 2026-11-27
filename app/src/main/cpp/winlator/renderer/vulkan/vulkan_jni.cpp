@@ -350,6 +350,12 @@ Java_com_winlator_cmod_widget_VulkanXServerView_nativeNoteVsync(JNIEnv*, jclass,
     VulkanRendererFrameGenNoteVsync((int64_t)frameTimeNs);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_VulkanXServerView_nativeSetFrameGenTarget(JNIEnv*, jclass, jfloat fps)
+{
+    VulkanRendererFrameGenSetDynamicTarget((float)fps);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_winlator_cmod_widget_VulkanXServerView_nativeFrameGenSourceUncapped(JNIEnv*, jclass)
 {

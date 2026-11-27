@@ -3,6 +3,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 
+#include <atomic>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -50,6 +51,10 @@ using TuningVsyncFn = void (*)(int64_t);
 using TuningUncappedFn = bool (*)();
 using TuningCapFn = int (*)();
 using TuningDestroyFn = void (*)(VulkanRendererContext*);
+using TuningTargetFn = void (*)(float);
+
+// Kept here so a plugin loaded later starts with the user's target.
+std::atomic<float> g_dynTarget{0.f};
 
 struct LsfgOps {
     LsfgCreateFn create = nullptr;
@@ -86,6 +91,7 @@ struct TuningOps {
     TuningUncappedFn uncapped = nullptr;
     TuningCapFn cap = nullptr;
     TuningDestroyFn destroy = nullptr;
+    TuningTargetFn target = nullptr;
 } g_tuning;
 
 template <typename T>
@@ -236,6 +242,9 @@ bool loadTuning(const char* libDir, int preferXpp) {
         clearTuning();
         return false;
     }
+    // Older plugins have no target; Dynamic then follows the panel refresh.
+    g_tuning.target = loadSym<TuningTargetFn>(g_tuningHandle, "FgTuning_SetDynamicTarget");
+    if (g_tuning.target) g_tuning.target(g_dynTarget.load());
     FG_LOGI("Tuning FG module loaded %s from %s (xpp=%d prefer=%d)", soName, libDir, xpp ? 1 : 0,
             preferXpp);
     return true;
@@ -371,4 +380,8 @@ FG_LOADER_EXPORT int VulkanRendererFrameGenSourceCap() {
 }
 FG_LOADER_EXPORT void VulkanRendererFrameGenDestroy(VulkanRendererContext* ctx) {
     if (g_tuning.destroy) g_tuning.destroy(ctx);
+}
+FG_LOADER_EXPORT void VulkanRendererFrameGenSetDynamicTarget(float fps) {
+    g_dynTarget.store(fps);
+    if (g_tuning.target) g_tuning.target(fps);
 }

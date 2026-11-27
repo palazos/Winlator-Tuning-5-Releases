@@ -5,6 +5,9 @@ def fgOutDir = new File(layout.buildDirectory.get().asFile, "fg-modules")
 tasks.register("packageFgModules") {
     description = "Zip libfg_*.so (+ lsfg_dxbc) into fg-*-module.zip for GitHub Releases"
     outputs.dir(fgOutDir)
+    // Inputs are found by searching the native build dirs, so Gradle cannot
+    // tell when a plugin or module.json changed.
+    outputs.upToDateWhen { false }
     doLast {
         fgOutDir.mkdirs()
         def searchRoots = [

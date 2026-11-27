@@ -482,6 +482,9 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
         }
         applyTuningFrameGen();
     }
+    @Override public void setFrameGenTarget(int fps) {
+        nativeSetTuningFrameGenTarget(Math.max(0, fps));
+    }
     @Override public synchronized float[] getFrameGenStats() {
         if (handle == 0 || destroyed) return new float[7];
         float[] stats = nativeGetTuningFrameGenStats(handle);
@@ -600,5 +603,6 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
             int quality, int multiplier, float hz);
     private static native float[] nativeGetTuningFrameGenStats(long handle);
     private static native void nativeNoteTuningVsync(long frameTimeNs);
+    private static native void nativeSetTuningFrameGenTarget(float fps);
     private static native boolean nativeTuningFrameGenSourceUncapped();
 }

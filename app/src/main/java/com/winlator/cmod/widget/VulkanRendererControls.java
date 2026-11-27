@@ -22,5 +22,7 @@ public interface VulkanRendererControls {
 
     // Tuning FG (tuningFG/FrameGen.cpp). Independent of the LSFG/WFG calls above.
     default void setFrameGen(boolean enabled, int mode, int quality, int multiplier) {}
+    /** Dynamic output rate in fps, 0 for the panel refresh. Never above the panel. */
+    default void setFrameGenTarget(int fps) {}
     default float[] getFrameGenStats() { return new float[0]; }
 }

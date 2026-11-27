@@ -181,6 +181,9 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeNoteTuningVsync)(JNIEnv*, jclas
     // Same .so as the X++ renderer. The Java server's note lands in the other copy.
     VulkanRendererFrameGenNoteVsync(static_cast<int64_t>(frameTimeNs));
 }
+extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeSetTuningFrameGenTarget)(JNIEnv*, jclass, jfloat fps) {
+    VulkanRendererFrameGenSetDynamicTarget(static_cast<float>(fps));
+}
 extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeTuningFrameGenSourceUncapped)(JNIEnv*, jclass) {
     return VulkanRendererFrameGenSourceUncapped() ? JNI_TRUE : JNI_FALSE;
 }

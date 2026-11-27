@@ -104,9 +104,14 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         public void doFrame(long frameTimeNanos) {
             if (!vsyncTracking) return;
             nativeNoteVsync(frameTimeNanos);
+            // No display listener here: a panel mode change is picked up on the next vsync.
+            if (Math.abs(displayRefreshRate() - appliedRefreshRate) > 0.5f) {
+                synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
+            }
             Choreographer.getInstance().postFrameCallback(this);
         }
     };
+    private volatile float appliedRefreshRate = 0f;
 
     private static volatile boolean nativeLibLoaded = false;
 
@@ -175,6 +180,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                                           int multiplier, float targetHz);
     private native float[] nativeGetFrameGenStats(long handle);
     @FastNative private static native void nativeNoteVsync(long frameTimeNanos);
+    private static native void nativeSetFrameGenTarget(float fps);
     @FastNative private static native boolean nativeFrameGenSourceUncapped();
     private native void nativeSetFrameGenerationEngine(long handle, int engine);
     private native boolean nativeConfigureFrameGeneration(long handle, boolean enabled,
@@ -720,8 +726,9 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     // Caller must hold {@code lock} and have a valid native handle.
     private void applyFrameGen() {
         updateFrameGenSourceCap();
+        appliedRefreshRate = displayRefreshRate();
         nativeSetFrameGen(nativeHandle, tuningFrameGen, tuningFrameGenMode,
-            tuningFrameGenQuality, tuningFrameGenMultiplier, displayRefreshRate());
+            tuningFrameGenQuality, tuningFrameGenMultiplier, appliedRefreshRate);
     }
 
     private void updateFrameGenSourceCap() {
@@ -754,6 +761,11 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         updateFrameGenSourceCap();
         setVsyncTracking(enabled && mode == 1);
         synchronized (lock) { if (nativeHandle != 0) applyFrameGen(); }
+    }
+
+    @Override
+    public void setFrameGenTarget(int fps) {
+        nativeSetFrameGenTarget(Math.max(0, fps));
     }
 
     /**
