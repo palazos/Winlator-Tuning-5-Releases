@@ -35,6 +35,7 @@ object ModuleDependencies {
     private fun fallbackName(moduleId: String): String = when (moduleId) {
         ModuleIds.STORES -> "Stores"
         ModuleIds.STEAMPATCHES -> "Steam Game Patches"
+        ModuleIds.CONTROLLER_IMPROVES -> "Tuning Controller Improves"
         else -> moduleId
     }
 }

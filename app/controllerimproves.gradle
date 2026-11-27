@@ -1,0 +1,62 @@
+// Build the on-demand Controller Improves package: module.json + runtime.jar (classes.dex).
+
+def controllerOutDir = new File(layout.buildDirectory.get().asFile, "controller-improves")
+def controllerDexDir = new File(controllerOutDir, "dex")
+def controllerRuntimeJar = new File(controllerOutDir, "runtime.jar")
+def controllerModuleJson = rootProject.file("modules/controllerimproves/packaging/module.json")
+def controllerClassesJar = rootProject.file(
+    "modules/controllerimproves/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar"
+)
+
+def controllerBuildToolsDir = new File(android.sdkDirectory, "build-tools").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+def controllerD8Path = controllerBuildToolsDir != null ? new File(controllerBuildToolsDir, "d8").absolutePath : "d8"
+
+tasks.register("buildControllerImprovesModuleDex", Exec) {
+    dependsOn(":modules:controllerimproves:bundleLibCompileToJarDebug")
+    inputs.file(controllerClassesJar)
+    outputs.dir(controllerDexDir)
+    doFirst {
+        controllerDexDir.mkdirs()
+        controllerDexDir.listFiles()?.each { it.delete() }
+    }
+    workingDir controllerDexDir
+    commandLine = [
+        controllerD8Path,
+        "--min-api", "28",
+        "--output", controllerDexDir.absolutePath,
+        controllerClassesJar.absolutePath
+    ]
+}
+
+tasks.register("packageControllerImprovesRuntimeJar") {
+    dependsOn("buildControllerImprovesModuleDex")
+    inputs.dir(controllerDexDir)
+    outputs.file(controllerRuntimeJar)
+    doLast {
+        def dex = new File(controllerDexDir, "classes.dex")
+        if (!dex.isFile()) throw new GradleException("d8 did not produce classes.dex for controller-improves")
+        controllerRuntimeJar.parentFile.mkdirs()
+        def jar = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(controllerRuntimeJar))
+        try {
+            jar.putNextEntry(new java.util.zip.ZipEntry("classes.dex"))
+            jar.write(dex.bytes)
+            jar.closeEntry()
+        } finally {
+            jar.close()
+        }
+    }
+}
+
+tasks.register("packageControllerImprovesModule", Zip) {
+    dependsOn("packageControllerImprovesRuntimeJar")
+    archiveFileName = "controller-improves-module.zip"
+    destinationDirectory = controllerOutDir
+    from(controllerModuleJson) { rename { "module.json" } }
+    from(controllerRuntimeJar)
+}
+
+tasks.register("cleanControllerImprovesModuleAsset", Delete) {
+    delete file("src/main/assets/tuning-modules/controller-improves-module.zip")
+}
+
+preBuild.dependsOn("packageControllerImprovesModule", "cleanControllerImprovesModuleAsset")

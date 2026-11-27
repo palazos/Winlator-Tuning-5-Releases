@@ -1,6 +1,7 @@
 package com.winlator.cmod.inputcontrols;
 
 import android.content.Context;
+import android.view.InputDevice;
 
 import androidx.annotation.NonNull;
 
@@ -88,7 +89,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     }
 
     public ExternalController getController(int deviceId) {
-        android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+        InputDevice device = InputDevice.getDevice(deviceId);
         if (!ExternalController.isGameController(device)) return null;
         return getController(device.getDescriptor());
     }

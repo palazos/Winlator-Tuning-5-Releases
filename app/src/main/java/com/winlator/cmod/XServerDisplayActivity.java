@@ -106,6 +106,10 @@ import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.widget.LogView;
 import com.winlator.cmod.widget.MagnifierView;
 import com.winlator.cmod.modules.runtime.TouchSimBridge;
+import com.winlator.cmod.modules.runtime.ControllerImprovesBridge;
+import com.winlator.cmod.controllerimproves.api.ControllerOpacityListener;
+import com.winlator.cmod.controllerimproves.api.ControllerProfileInfo;
+import com.winlator.cmod.controllerimproves.api.ControllerSidebarHost;
 import com.winlator.cmod.touchsim.api.TouchSimPersistence;
 import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.widget.XServerRendererView;
@@ -374,7 +378,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 return;
             }
 
-            if (preferences.getBoolean("touchscreen_timeout_enabled", false)
+            if (isTouchscreenTimeoutEnabled()
                     && inputControlsView != null
                     && inputControlsView.getProfile() != null) {
                 inputControlsView.setVisibility(View.GONE);
@@ -762,6 +766,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     scrollSensitivity = Integer.parseInt(savedScroll);
                 } catch (NumberFormatException ignored) {
                 }
+            }
+            if (!ControllerImprovesBridge.isActive(this)) {
+                String controlsProfile = shortcut != null ? shortcut.getExtra("controlsProfile", "") : "";
+                if (controlsProfile.isEmpty()) simulateConfirmInputControlsDialog();
             }
             TouchSimBridge.attachSidebar(this, savedRelativeMouse, "1".equals(gameExtra("touchSim")),
                     savedAutoClick == null || "1".equals(savedAutoClick),
@@ -1423,6 +1431,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         if (exiting.get()) return;
+        ControllerImprovesBridge.preAssignControllers(this, winHandler);
         environment.startEnvironmentComponents();
         SessionWifi.hold(this);
 
@@ -1636,8 +1645,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         rootView.addView(inputControlsView);
         updateTouchSimWin32Buttons();
 
-        boolean isTimeoutEnabled = preferences.getBoolean("touchscreen_timeout_enabled", false);
-        if (isTimeoutEnabled) {
+        if (isTouchscreenTimeoutEnabled()) {
             startTouchscreenTimeout();
         }
 
@@ -3275,7 +3283,156 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     private void setupSidebarInputControls() {
         if (inputControlsView == null || inputControlsManager == null) return;
+        if (ControllerImprovesBridge.bindSidebar(this, controllerSidebarHost())) return;
+        setupLudashiInputControls();
+    }
 
+    private ControllerSidebarHost controllerSidebarHost() {
+        return new ControllerSidebarHost() {
+            @Override
+            public String extra(String key) {
+                return gameExtra(key);
+            }
+
+            @Override
+            public void putExtra(String key, String value) {
+                gameExtraPut(key, value);
+            }
+
+            @Override
+            public boolean prefBoolean(String key, boolean defaultValue) {
+                return preferences.getBoolean(key, defaultValue);
+            }
+
+            @Override
+            public float prefFloat(String key, float defaultValue) {
+                return preferences.getFloat(key, defaultValue);
+            }
+
+            @Override
+            public float defaultOverlayOpacity() {
+                return InputControlsView.DEFAULT_OVERLAY_OPACITY;
+            }
+
+            @Override
+            public java.util.List<ControllerProfileInfo> profiles(boolean reload) {
+                if (reload) inputControlsManager.loadProfiles(true);
+                ArrayList<ControlsProfile> list = inputControlsManager.getProfiles();
+                ArrayList<ControllerProfileInfo> out = new ArrayList<>();
+                for (ControlsProfile profile : list) {
+                    out.add(new ControllerProfileInfo(profile.id, profile.getName()));
+                }
+                return out;
+            }
+
+            @Override
+            public int currentProfileId() {
+                ControlsProfile profile = inputControlsView.getProfile();
+                return profile == null ? -1 : profile.id;
+            }
+
+            @Override
+            public void showProfile(int id) {
+                ControlsProfile profile = inputControlsManager.getProfile(id);
+                if (profile != null) showInputControls(profile);
+            }
+
+            @Override
+            public void hideProfile() {
+                hideInputControls();
+            }
+
+            @Override
+            public void setShowTouchscreenControls(boolean show) {
+                inputControlsView.setShowTouchscreenControls(show);
+            }
+
+            @Override
+            public boolean isShowTouchscreenControls() {
+                return inputControlsView.isShowTouchscreenControls();
+            }
+
+            @Override
+            public void setOverlayOpacity(float opacity) {
+                inputControlsView.setOverlayOpacity(opacity);
+            }
+
+            @Override
+            public void invalidateControls() {
+                inputControlsView.invalidate();
+            }
+
+            @Override
+            public boolean controlsAreVisible() {
+                return inputControlsView.getVisibility() == View.VISIBLE;
+            }
+
+            @Override
+            public void applyTimeout(boolean enabled) {
+                startTouchscreenTimeout();
+            }
+
+            @Override
+            public void openEditor(int profileId, Runnable onReturn) {
+                Intent intent = new Intent(XServerDisplayActivity.this, MainActivity.class);
+                intent.putExtra("edit_input_controls", true);
+                intent.putExtra("selected_profile_id", profileId);
+                editInputControlsCallback = onReturn;
+                controlsEditorActivityResultLauncher.launch(intent);
+            }
+
+            @Override
+            public boolean isRestoring() {
+                return sidebarRestoring;
+            }
+
+            @Override
+            public void styleProfileSpinner(java.util.List<String> profileNames, int selectedIndex, Runnable onSelected) {
+                Spinner spinner = findViewById(R.id.SPInputControlsProfile);
+                if (spinner == null) {
+                    sidebarRestoring = false;
+                    return;
+                }
+                ArrayList<String> items = new ArrayList<>();
+                items.add("-- " + getString(R.string.disabled) + " --");
+                items.addAll(profileNames);
+                int[] labels = new int[items.size()];
+                labels[0] = R.string.sidebar_disabled_profile;
+                ArrayAdapter<String> adapter = createSidebarSpinnerAdapter(items.toArray(new String[0]), labels);
+                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                spinner.setOnItemSelectedListener(null);
+                spinner.setAdapter(adapter);
+                if (selectedIndex >= 0 && selectedIndex < items.size()) spinner.setSelection(selectedIndex, false);
+                spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                        onSelected.run();
+                    }
+
+                    @Override
+                    public void onNothingSelected(AdapterView<?> parent) {
+                    }
+                });
+            }
+
+            @Override
+            public void wireOpacity(float initialOpacity, ControllerOpacityListener listener) {
+                SeekBar bar = findViewById(R.id.SBControlsOpacity);
+                if (bar == null) return;
+                bar.setValue(initialOpacity * 100f);
+                bar.setOnValueChangeListener((seekBar, value, isFinal) -> listener.onOpacity(value / 100f, isFinal));
+            }
+
+            @Override
+            public void finishRestoring() {
+                Spinner spinner = findViewById(R.id.SPInputControlsProfile);
+                if (spinner != null) spinner.post(() -> sidebarRestoring = false);
+                else sidebarRestoring = false;
+            }
+        };
+    }
+
+    private void setupLudashiInputControls() {
         Spinner spInputControlsProfile = findViewById(R.id.SPInputControlsProfile);
         Switch swShowTouchscreenControls = findViewById(R.id.SWShowTouchscreenControls);
         Switch swEnableTimeout = findViewById(R.id.SWEnableTouchscreenTimeout);
@@ -3287,39 +3444,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
             sidebarRestoring = false;
             return;
         }
-
-        String savedProfileId = gameExtra("controlsProfile");
-        if (inputControlsView.getProfile() == null && savedProfileId != null && !savedProfileId.isEmpty()) {
-            try {
-                ControlsProfile savedProfile = inputControlsManager.getProfile(Integer.parseInt(savedProfileId));
-                if (savedProfile != null) showInputControls(savedProfile);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
-        String savedShow = gameExtra("showTouchscreenControls");
-        boolean showControls = savedShow == null
-                ? preferences.getBoolean("show_touchscreen_controls_enabled", true)
-                : "1".equals(savedShow);
-        inputControlsView.setShowTouchscreenControls(showControls);
-
-        String savedTimeout = gameExtra("touchscreenTimeout");
-        boolean timeoutEnabled = savedTimeout == null
-                ? preferences.getBoolean("touchscreen_timeout_enabled", false)
-                : "1".equals(savedTimeout);
-        String savedHaptics = gameExtra("touchscreenHaptics");
-        boolean hapticsEnabled = savedHaptics == null
-                ? preferences.getBoolean("touchscreen_haptics_enabled", false)
-                : "1".equals(savedHaptics);
-        String savedOpacity = gameExtra("controlsOpacity");
-        float controlsOpacity = preferences.getFloat("overlay_opacity", InputControlsView.DEFAULT_OVERLAY_OPACITY);
-        if (savedOpacity != null) {
-            try {
-                controlsOpacity = Float.parseFloat(savedOpacity);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        inputControlsView.setOverlayOpacity(controlsOpacity);
 
         Runnable loadProfileSpinner = () -> {
             ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles(true);
@@ -3343,50 +3467,43 @@ public class XServerDisplayActivity extends AppCompatActivity {
         loadProfileSpinner.run();
 
         if (swShowTouchscreenControls != null)
-            swShowTouchscreenControls.setChecked(showControls);
+            swShowTouchscreenControls.setChecked(inputControlsView.isShowTouchscreenControls());
         if (swEnableTimeout != null)
-            swEnableTimeout.setChecked(timeoutEnabled);
+            swEnableTimeout.setChecked(preferences.getBoolean("touchscreen_timeout_enabled", false));
         if (swEnableHaptics != null)
-            swEnableHaptics.setChecked(hapticsEnabled);
-        inputControlsView.setTouchscreenHapticsEnabled(hapticsEnabled);
+            swEnableHaptics.setChecked(preferences.getBoolean("touchscreen_haptics_enabled", false));
 
-        final float initialOpacity = controlsOpacity;
         if (sbControlsOpacity != null) {
-            sbControlsOpacity.setValue(initialOpacity * 100f);
+            sbControlsOpacity.setValue(preferences.getFloat("overlay_opacity", InputControlsView.DEFAULT_OVERLAY_OPACITY) * 100f);
             sbControlsOpacity.setOnValueChangeListener((sb, v, isFinal) -> {
                 float opacity = v / 100f;
+                if (isFinal) preferences.edit().putFloat("overlay_opacity", opacity).apply();
                 inputControlsView.setOverlayOpacity(opacity);
                 inputControlsView.invalidate();
-                if (isFinal) gameExtraPut("controlsOpacity", String.valueOf(opacity));
             });
         }
 
         Runnable applySidebarInputControls = () -> {
-            boolean show = swShowTouchscreenControls == null || swShowTouchscreenControls.isChecked();
-            inputControlsView.setShowTouchscreenControls(show);
+            if (swShowTouchscreenControls != null) {
+                boolean showControls = swShowTouchscreenControls.isChecked();
+                inputControlsView.setShowTouchscreenControls(showControls);
+                preferences.edit().putBoolean("show_touchscreen_controls_enabled", showControls).apply();
+            }
 
             boolean isTimeoutEnabled = swEnableTimeout != null && swEnableTimeout.isChecked();
             boolean isHapticsEnabled = swEnableHaptics != null && swEnableHaptics.isChecked();
-            inputControlsView.setTouchscreenHapticsEnabled(isHapticsEnabled);
+            SharedPreferences.Editor editor = preferences.edit();
+            editor.putBoolean("touchscreen_timeout_enabled", isTimeoutEnabled);
+            editor.putBoolean("touchscreen_haptics_enabled", isHapticsEnabled);
+            editor.putInt("selected_profile_index", spInputControlsProfile.getSelectedItemPosition() - 1);
+            editor.apply();
 
             int position = spInputControlsProfile.getSelectedItemPosition();
             ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles();
-            String profileId = null;
             if (position > 0 && position - 1 < profiles.size()) {
-                ControlsProfile profile = profiles.get(position - 1);
-                profileId = String.valueOf(profile.id);
-                showInputControls(profile);
+                showInputControls(profiles.get(position - 1));
             } else {
                 hideInputControls();
-            }
-            // hideInputControls turns the flag back on; the switch is what the user chose.
-            inputControlsView.setShowTouchscreenControls(show);
-
-            if (!sidebarRestoring) {
-                gameExtraPut("showTouchscreenControls", show ? "1" : "0");
-                gameExtraPut("touchscreenTimeout", isTimeoutEnabled ? "1" : "0");
-                gameExtraPut("touchscreenHaptics", isHapticsEnabled ? "1" : "0");
-                gameExtraPut("controlsProfile", profileId);
             }
 
             if (isTimeoutEnabled && inputControlsView.getVisibility() == View.VISIBLE) {
@@ -3430,7 +3547,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 controlsEditorActivityResultLauncher.launch(intent);
             });
         }
-        applySidebarInputControls.run();
         spInputControlsProfile.post(() -> sidebarRestoring = false);
     }
 
@@ -3507,7 +3623,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             editor.putBoolean("touchscreen_timeout_enabled", isTimeoutEnabled);
             editor.putBoolean("touchscreen_haptics_enabled", isHapticsEnabled);
             editor.apply();
-            inputControlsView.setTouchscreenHapticsEnabled(isHapticsEnabled);
+            ControllerImprovesBridge.setHapticsEnabled(this, isHapticsEnabled);
 
             if (isTimeoutEnabled) {
                 startTouchscreenTimeout();
@@ -3536,7 +3652,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         boolean isTimeoutEnabled = preferences.getBoolean("touchscreen_timeout_enabled", false);
         boolean isHapticsEnabled = preferences.getBoolean("touchscreen_haptics_enabled", false);
-        inputControlsView.setTouchscreenHapticsEnabled(isHapticsEnabled);
+        ControllerImprovesBridge.setHapticsEnabled(this, isHapticsEnabled);
 
         SharedPreferences.Editor editor = preferences.edit();
         editor.putBoolean("touchscreen_timeout_enabled", isTimeoutEnabled);
@@ -3563,6 +3679,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
         Log.d("XServerDisplayActivity", "Input controls simulated confirmation executed.");
     }
 
+    private boolean isTouchscreenTimeoutEnabled() {
+        Boolean override = ControllerImprovesBridge.timeoutEnabled(this);
+        if (override != null) return override;
+        return preferences.getBoolean("touchscreen_timeout_enabled", false);
+    }
+
     private void startTouchscreenTimeout() {
         if (timeoutHandler != null && hideControlsRunnable != null) {
             timeoutHandler.removeCallbacks(hideControlsRunnable);
@@ -3579,7 +3701,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             return;
         }
 
-        boolean isTimeoutEnabled = preferences.getBoolean("touchscreen_timeout_enabled", false);
+        boolean isTimeoutEnabled = isTouchscreenTimeoutEnabled();
 
         if (isTimeoutEnabled) {
             if (inputControlsView != null && inputControlsView.getProfile() != null) {

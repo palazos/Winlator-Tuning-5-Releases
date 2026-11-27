@@ -6,6 +6,7 @@ object ModuleIds {
     const val FG_LSFG = "fg-lsfg"
     const val FG_WFG = "fg-wfg"
     const val TOUCHSIM = "touchsim"
+    const val CONTROLLER_IMPROVES = "controller-improves"
     const val STORES = "stores"
     const val STEAMPATCHES = "steampatches"
 

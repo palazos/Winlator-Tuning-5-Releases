@@ -10,6 +10,7 @@ import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.XServerDisplayActivity;
 import com.winlator.cmod.core.StringUtils;
+import com.winlator.cmod.modules.runtime.ControllerImprovesBridge;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.FakeInputWriter;
@@ -93,9 +94,7 @@ public class WinHandler {
         this.inputDeviceListener = new InputManager.InputDeviceListener() {
             @Override
             public void onInputDeviceAdded(int deviceId) {
-                // Hotplug path: assign a slot as soon as Android reports the controller,
-                // instead of waiting for the first button/axis event.
-                assignConnectedDeviceIfPossible(deviceId, "hotplug");
+                ControllerImprovesBridge.onDeviceAdded(activity, WinHandler.this, deviceId);
             }
 
             @Override
@@ -116,9 +115,14 @@ public class WinHandler {
         }
     }
 
+    /** Slot assignment used by Tuning Controller Improves. Ludashi waits for the first button. */
+    public boolean assignConnectedDevice(int deviceId) {
+        return assignConnectedDeviceIfPossible(deviceId, "hotplug");
+    }
+
     /**
      * Pre-assign connected Android gamepads to slots before Wine startup.
-     * This removes the need for a first user input just to create slot bindings.
+     * Called only while Tuning Controller Improves is installed.
      */
     public int preAssignConnectedControllers() {
         if (fakeInputBasePath == null || fakeInputBasePath.isEmpty()) {

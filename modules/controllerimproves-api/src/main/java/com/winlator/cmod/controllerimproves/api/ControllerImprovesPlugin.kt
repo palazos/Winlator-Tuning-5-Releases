@@ -1,0 +1,59 @@
+package com.winlator.cmod.controllerimproves.api
+
+import android.app.Activity
+import android.content.Context
+
+/** One on-screen profile the sidebar can select. Id 0 is not used for "off". */
+data class ControllerProfileInfo(val id: Int, val name: String)
+
+fun interface ControllerOpacityListener {
+    fun onOpacity(opacity: Float, isFinal: Boolean)
+}
+
+/**
+ * Host callbacks for the in-game controls card. The editor itself stays in the APK.
+ */
+interface ControllerSidebarHost {
+    fun extra(key: String): String?
+    fun putExtra(key: String, value: String?)
+    fun prefBoolean(key: String, defaultValue: Boolean): Boolean
+    fun prefFloat(key: String, defaultValue: Float): Float
+    fun defaultOverlayOpacity(): Float
+    fun profiles(reload: Boolean): List<ControllerProfileInfo>
+    fun currentProfileId(): Int
+    fun showProfile(id: Int)
+    fun hideProfile()
+    fun setShowTouchscreenControls(show: Boolean)
+    fun isShowTouchscreenControls(): Boolean
+    fun setOverlayOpacity(opacity: Float)
+    fun invalidateControls()
+    fun controlsAreVisible(): Boolean
+    fun applyTimeout(enabled: Boolean)
+    fun openEditor(profileId: Int, onReturn: Runnable)
+    fun isRestoring(): Boolean
+    fun styleProfileSpinner(profileNames: List<String>, selectedIndex: Int, onSelected: Runnable)
+    fun wireOpacity(initialOpacity: Float, listener: ControllerOpacityListener)
+    fun finishRestoring()
+}
+
+/** Contract between the product shell and the Dex-loaded controller improves plugin. */
+interface ControllerImprovesPlugin {
+    fun attach(context: Context)
+    fun noteUnloaded()
+
+    /** Sidebar switch, stored per game by this module. */
+    fun hapticsEnabled(): Boolean
+    fun setHapticsEnabled(enabled: Boolean)
+
+    /** Dynamic Stick covers a large invisible area, so this module does not buzz it. */
+    fun vibrateDynamicStick(): Boolean
+
+    fun timeoutEnabled(): Boolean
+    fun setTimeoutEnabled(enabled: Boolean)
+
+    fun bindSidebar(activity: Activity, host: ControllerSidebarHost)
+}
+
+object ControllerImprovesContract {
+    const val PLUGIN_CLASS = "com.winlator.cmod.controllerimproves.plugin.ControllerImprovesPluginImpl"
+}

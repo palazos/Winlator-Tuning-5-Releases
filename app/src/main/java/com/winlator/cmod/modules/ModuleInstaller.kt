@@ -121,6 +121,8 @@ object ModuleInstaller {
             com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
         } else if (moduleId == ModuleIds.TOUCHSIM) {
             com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
+        } else if (moduleId == ModuleIds.CONTROLLER_IMPROVES) {
+            com.winlator.cmod.modules.runtime.ControllerImprovesBridge.noteUnloaded()
         } else if (moduleId == ModuleIds.STORES) {
             com.winlator.cmod.modules.runtime.StoresBridge.purge(app)
         } else if (moduleId == ModuleIds.STEAMPATCHES) {

@@ -75,6 +75,7 @@ import com.winlator.cmod.modules.categoryLabel
 import com.winlator.cmod.modules.runtime.SteamPatchesBridge
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
+import com.winlator.cmod.modules.runtime.ControllerImprovesBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
 import com.winlator.cmod.ui.theme.WinZTheme
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +164,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                             VpnBridge.ensureNativeLoaded()
                         }
                         ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
+                        ModuleIds.CONTROLLER_IMPROVES -> ControllerImprovesBridge.attach(context)
                         ModuleIds.STORES -> StoresBridge.attach(context)
                         ModuleIds.STEAMPATCHES -> SteamPatchesBridge.attach(context)
                     }
@@ -306,6 +308,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                                         when (entry.moduleId) {
                                                             ModuleIds.VPN -> VpnBridge.noteUnloaded()
                                                             ModuleIds.TOUCHSIM -> TouchSimBridge.noteUnloaded()
+                                                            ModuleIds.CONTROLLER_IMPROVES -> ControllerImprovesBridge.noteUnloaded()
                                                             ModuleIds.STORES -> StoresBridge.noteUnloaded()
                                                             ModuleIds.STEAMPATCHES -> SteamPatchesBridge.noteUnloaded()
                                                         }

@@ -23,7 +23,7 @@ object ModuleTaxonomy {
     )
 
     fun authorOf(moduleId: String): String = when (moduleId) {
-        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.FG_TUNING, ModuleIds.STEAMPATCHES -> AUTHOR_OURS
+        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES, ModuleIds.FG_TUNING, ModuleIds.STEAMPATCHES -> AUTHOR_OURS
         ModuleIds.STORES -> AUTHOR_UPSTREAM
         ModuleIds.FG_LSFG -> AUTHOR_LSFG
         ModuleIds.FG_WFG -> AUTHOR_WFG
@@ -40,7 +40,7 @@ object ModuleTaxonomy {
 
     fun categoryOf(moduleId: String): String = when (moduleId) {
         ModuleIds.FG_TUNING, ModuleIds.FG_LSFG, ModuleIds.FG_WFG -> CATEGORY_FRAME_GEN
-        ModuleIds.TOUCHSIM -> CATEGORY_INPUT
+        ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES -> CATEGORY_INPUT
         ModuleIds.VPN -> CATEGORY_NETWORK
         ModuleIds.STORES, ModuleIds.STEAMPATCHES -> CATEGORY_STORES
         else -> "Other"

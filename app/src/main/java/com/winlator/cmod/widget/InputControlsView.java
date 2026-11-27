@@ -29,6 +29,7 @@ import android.widget.FrameLayout;
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.R;
+import com.winlator.cmod.modules.runtime.ControllerImprovesBridge;
 import com.winlator.cmod.inputcontrols.Binding;
 import com.winlator.cmod.inputcontrols.ControlElement;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
@@ -71,7 +72,6 @@ public class InputControlsView extends View {
     private Timer mouseMoveTimer;
     private final PointF mouseMoveOffset = new PointF();
     private boolean showTouchscreenControls = true;
-    private boolean touchscreenHapticsEnabled = false;
     private int activeTouchPointerCount = 0;
 
     private Handler timeoutHandler; // Reference to the activity's timeout handler
@@ -382,10 +382,6 @@ public class InputControlsView extends View {
         return showTouchscreenControls;
     }
 
-    public void setTouchscreenHapticsEnabled(boolean enabled) {
-        touchscreenHapticsEnabled = enabled;
-    }
-
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
         this.showTouchscreenControls = showTouchscreenControls;
     }
@@ -606,7 +602,7 @@ public class InputControlsView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
 
-        boolean hapticsEnabled = touchscreenHapticsEnabled;
+        boolean hapticsEnabled = ControllerImprovesBridge.hapticsEnabled(getContext(), preferences);
 
         // Do not let the auto-hide runnable hide controls while a finger is still down.
         // This fixes controls disappearing under load or while holding a stick/button.
@@ -692,6 +688,7 @@ public class InputControlsView extends View {
                             if (element.getType() == ControlElement.Type.DYNAMIC_STICK &&
                                     element.handleTouchDown(pointerId, x, y)) {
                                 handled = true;
+                                ControllerImprovesBridge.onDynamicStickDown(this, hapticsEnabled);
                                 break;
                             }
                         }

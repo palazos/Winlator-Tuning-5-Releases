@@ -62,6 +62,7 @@ import com.winlator.cmod.modules.categoryLabel
 import com.winlator.cmod.modules.runtime.SteamPatchesBridge
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
+import com.winlator.cmod.modules.runtime.ControllerImprovesBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
@@ -384,6 +385,7 @@ private fun activate(context: Context, moduleId: String) {
             VpnBridge.ensureNativeLoaded()
         }
         ModuleIds.TOUCHSIM -> TouchSimBridge.attach(context)
+        ModuleIds.CONTROLLER_IMPROVES -> ControllerImprovesBridge.attach(context)
         ModuleIds.STORES -> StoresBridge.attach(context)
         ModuleIds.STEAMPATCHES -> SteamPatchesBridge.attach(context)
     }
