@@ -366,6 +366,8 @@ add_dependencies(fg_tuning vulkan_renderer)
 add_library(fg_loader SHARED
         winlator/renderer/vulkan/FgNative.cpp
         winlator/renderer/vulkan/FgNativeJni.cpp
+        winlator/renderer/vulkan/FgLsfgJni.cpp
+        winlator/renderer/vulkan/lsfg/lsfg_dll.c
 )
 set_target_properties(fg_loader PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 target_compile_options(fg_loader PRIVATE -Wall -Wextra -fvisibility=hidden)

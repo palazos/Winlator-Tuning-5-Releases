@@ -82,7 +82,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private volatile boolean pendingFrameGenEnabled = false;
     private volatile boolean effectiveFrameGenEnabled = false;
     private volatile Runnable frameGenerationStateListener = null;
-    private String pendingFrameGenEngine = "lsfg";
+    private String pendingFrameGenEngine = "";
     private String  pendingFrameGenCache = null;
     private int     pendingFrameGenMultiplier = 2;
     private int     pendingFrameGenTargetRate = -1;
@@ -830,7 +830,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     @Override public void setFrameGenerationEngine(String engine) {
         synchronized (lock) {
             if (!pendingFrameGenEnabled && !effectiveFrameGenEnabled)
-                pendingFrameGenEngine = "wfg".equals(engine) ? "wfg" : "lsfg";
+                pendingFrameGenEngine = "wfg".equals(engine) ? "wfg" : "lsfg".equals(engine) ? "lsfg" : "";
         }
     }
     @Override public String getFrameGenerationEngine() { return pendingFrameGenEngine; }
@@ -839,8 +839,9 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                                          int multiplier, int targetRate,
                                          int flowScalePercent, float refreshRate) {
         synchronized (lock) {
-            pendingFrameGenEnabled = enabled && ("wfg".equals(pendingFrameGenEngine) ||
-                (cachePath != null && !cachePath.isEmpty()));
+            boolean wfg = "wfg".equals(pendingFrameGenEngine);
+            boolean lsfg = "lsfg".equals(pendingFrameGenEngine);
+            pendingFrameGenEnabled = enabled && (wfg || (lsfg && cachePath != null && !cachePath.isEmpty()));
             if (nativeHandle == 0) effectiveFrameGenEnabled = false;
             pendingFrameGenCache = cachePath;
             pendingFrameGenMultiplier = Math.max(2, Math.min(4, multiplier));
@@ -853,7 +854,9 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
 
     public boolean setFrameGenerationEnabled(boolean enabled) {
         synchronized (lock) {
-            if (enabled && !"wfg".equals(pendingFrameGenEngine) && (pendingFrameGenCache == null || pendingFrameGenCache.isEmpty() ||
+            if (enabled && !"lsfg".equals(pendingFrameGenEngine) && !"wfg".equals(pendingFrameGenEngine))
+                return false;
+            if (enabled && "lsfg".equals(pendingFrameGenEngine) && (pendingFrameGenCache == null || pendingFrameGenCache.isEmpty() ||
                     !new java.io.File(pendingFrameGenCache).isFile())) {
                 // A disabled launch intentionally skips cache lookup. Resolve
                 // it here so the sidebar can enable LSFG later in the session.

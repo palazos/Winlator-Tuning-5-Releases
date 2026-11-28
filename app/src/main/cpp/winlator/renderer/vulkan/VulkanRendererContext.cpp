@@ -1203,9 +1203,9 @@ bool VulkanRendererContext::ensureFrameGenerationResources() {
         return frameGenPrepared;
     }
 
-    // Keep the LSFG dispatch unloaded until a real enable request.
+    // The plugin keeps its own Vulkan table. The renderer's copy is not the one it calls.
     if (!frameGenDispatchReady) {
-        frameGenDispatchReady = vkd_init_from_gipa(gipa) && vkd_load_instance(instance);
+        frameGenDispatchReady = FgLsfgBindDispatch(gipa, instance);
         if (!frameGenDispatchReady) return false;
     }
     if (!frameGen) {

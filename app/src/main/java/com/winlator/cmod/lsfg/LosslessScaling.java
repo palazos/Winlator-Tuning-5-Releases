@@ -4,6 +4,11 @@ import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
 
+import com.winlator.cmod.modules.FgEngineRegistry;
+import com.winlator.cmod.modules.ModuleIds;
+import com.winlator.cmod.modules.runtime.FgNativeBridge;
+import com.winlator.cmod.widget.FrameGenEngine;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -32,7 +37,13 @@ public final class LosslessScaling {
     private static final String STAGED_DLL = "Lossless.staged";
 
     static {
-        System.loadLibrary("vulkan_renderer");
+        // fg_loader owns these JNI methods. vulkan_renderer and ludashix11 both
+        // define the presenter, so loading the Java renderer from here crashes X++.
+        try {
+            System.loadLibrary("fg_loader");
+        } catch (Throwable t) {
+            Log.w(TAG, "fg_loader unavailable", t);
+        }
     }
 
     private LosslessScaling() {}
@@ -55,13 +66,23 @@ public final class LosslessScaling {
     public static int getStatus(Context context, boolean preferFp16) {
         File cache = resolveCacheFile(context, preferFp16);
         if (cache == null) return STATUS_NOT_INSTALLED;
-        return nativeInspectCache(cache.getAbsolutePath());
+        try {
+            return nativeInspectCache(cache.getAbsolutePath());
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "Shader cache inspect unavailable", e);
+            return STATUS_NOT_INSTALLED;
+        }
     }
 
     public static int getVariant(Context context, boolean preferFp16) {
         File cache = resolveCacheFile(context, preferFp16);
         if (cache == null) return VARIANT_NONE;
-        return nativeCacheVariant(cache.getAbsolutePath());
+        try {
+            return nativeCacheVariant(cache.getAbsolutePath());
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "Shader cache variant unavailable", e);
+            return VARIANT_NONE;
+        }
     }
 
     public static String variantName(int variant) {
@@ -75,6 +96,7 @@ public final class LosslessScaling {
 
     public static synchronized int installFrom(Context context, File dll) {
         if (dll == null || !dll.isFile()) return STATUS_NOT_INSTALLED;
+        if (!prepareImporter(context)) return STATUS_NOT_INSTALLED;
         File store = getStoreDir(context);
         if (!store.isDirectory() && !store.mkdirs()) return STATUS_CACHE_UNUSABLE;
 
@@ -83,7 +105,13 @@ public final class LosslessScaling {
         deleteQuietly(pending32);
         deleteQuietly(pending16);
         try {
-            int status = nativeBuildCache(dll.getAbsolutePath(), pending32.getAbsolutePath(), false);
+            int status;
+            try {
+                status = nativeBuildCache(dll.getAbsolutePath(), pending32.getAbsolutePath(), false);
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "DLL importer unavailable", e);
+                return STATUS_NOT_INSTALLED;
+            }
             if (status != STATUS_OK) return status;
             int variant = nativeCacheVariant(pending32.getAbsolutePath());
             if (variant == VARIANT_DXBC) {
@@ -149,8 +177,25 @@ public final class LosslessScaling {
         return file != null && file.isFile() && file.delete();
     }
 
+    /** DXBC translation lives in the installed LSFG module, not in the APK. */
+    private static boolean prepareImporter(Context context) {
+        if (context == null || !FgEngineRegistry.isInstalled(context, FrameGenEngine.LSFG)) return false;
+        try {
+            if (!FgNativeBridge.ensureLoader()) return false;
+            if (!FgNativeBridge.nativeHasEngine(ModuleIds.FG_LSFG)) {
+                FgEngineRegistry.refreshNative(context);
+            }
+            return nativeImporterReady();
+        } catch (Throwable t) {
+            Log.w(TAG, "LSFG importer unavailable", t);
+            return false;
+        }
+    }
+
     private static native int nativeBuildCache(String dllPath, String cachePath,
                                                boolean preferFp16);
+
+    private static native boolean nativeImporterReady();
 
     private static native int nativeInspectCache(String cachePath);
 

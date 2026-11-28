@@ -2,6 +2,7 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <jni.h>
 
 #include <atomic>
 #include <cstring>
@@ -19,6 +20,7 @@ void* g_dxbcHandle = nullptr;
 void* g_wfgHandle = nullptr;
 void* g_tuningHandle = nullptr;
 
+using LsfgBindFn = bool (*)(PFN_vkGetInstanceProcAddr, VkInstance);
 using LsfgCreateFn = VkrLsfg* (*)(VkDevice, VkPhysicalDevice, const char*, bool);
 using LsfgDestroyFn = void (*)(VkrLsfg*);
 using LsfgConfigureFn = void (*)(VkrLsfg*, uint32_t, uint32_t, float, float);
@@ -57,6 +59,7 @@ using TuningTargetFn = void (*)(float);
 std::atomic<float> g_dynTarget{0.f};
 
 struct LsfgOps {
+    LsfgBindFn bind = nullptr;
     LsfgCreateFn create = nullptr;
     LsfgDestroyFn destroy = nullptr;
     LsfgConfigureFn configure = nullptr;
@@ -68,6 +71,11 @@ struct LsfgOps {
     LsfgGenerateFn generate = nullptr;
     LsfgForgetFn forget = nullptr;
 } g_lsfg;
+
+// The DLL importer lives in libfg_lsfg.so (JNIEXPORT). The host calls it from
+// fg_loader so settings never System.load vulkan_renderer next to X++.
+using LsfgJniBuildFn = jint (*)(JNIEnv*, jclass, jstring, jstring, jboolean);
+LsfgJniBuildFn g_lsfgImport = nullptr;
 
 struct WfgOps {
     WfgBindFn bind = nullptr;
@@ -102,6 +110,7 @@ T loadSym(void* handle, const char* name) {
 
 void clearLsfg() {
     g_lsfg = {};
+    g_lsfgImport = nullptr;
     if (g_lsfgHandle) {
         dlclose(g_lsfgHandle);
         g_lsfgHandle = nullptr;
@@ -149,6 +158,7 @@ bool loadLsfg(const char* libDir) {
         clearLsfg();
         return false;
     }
+    g_lsfg.bind = loadSym<LsfgBindFn>(g_lsfgHandle, "vkr_lsfg_bind_dispatch");
     g_lsfg.create = loadSym<LsfgCreateFn>(g_lsfgHandle, "vkr_lsfg_create");
     g_lsfg.destroy = loadSym<LsfgDestroyFn>(g_lsfgHandle, "vkr_lsfg_destroy");
     g_lsfg.configure = loadSym<LsfgConfigureFn>(g_lsfgHandle, "vkr_lsfg_configure");
@@ -164,8 +174,24 @@ bool loadLsfg(const char* libDir) {
         clearLsfg();
         return false;
     }
+    g_lsfgImport = loadSym<LsfgJniBuildFn>(
+        g_lsfgHandle, "Java_com_winlator_cmod_lsfg_LosslessScaling_nativeBuildCache");
+    if (!g_lsfgImport) FG_LOGW("fg_lsfg has no DLL importer");
     FG_LOGI("LSFG module loaded from %s", libDir);
     return true;
+}
+
+int callLsfgImport(JNIEnv* env, jclass clazz, jstring dll, jstring cache, jboolean preferFp16) {
+    // Hold the loader lock so an uninstall cannot dlclose the module mid-import.
+    // Rendering does not take this lock.
+    std::lock_guard<std::mutex> lock(g_mu);
+    if (!g_lsfgImport) return -1;
+    return g_lsfgImport(env, clazz, dll, cache, preferFp16);
+}
+
+bool lsfgImporterReady() {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return g_lsfgImport != nullptr;
 }
 
 bool loadWfg(const char* libDir) {
@@ -252,6 +278,15 @@ bool loadTuning(const char* libDir, int preferXpp) {
 
 }  // namespace
 
+extern "C" int fg_lsfg_call_build(JNIEnv* env, jclass clazz, jstring dll, jstring cache,
+                                  jboolean preferFp16) {
+    return callLsfgImport(env, clazz, dll, cache, preferFp16);
+}
+
+extern "C" int fg_lsfg_importer_ready(void) {
+    return lsfgImporterReady() ? 1 : 0;
+}
+
 bool FgNativeLoadModule(const char* moduleId, const char* libDir, int preferXpp) {
     if (!moduleId || !libDir) return false;
     std::lock_guard<std::mutex> lock(g_mu);
@@ -284,6 +319,9 @@ bool FgNativeHasTuning(void) {
     return g_tuning.render != nullptr;
 }
 
+bool FgLsfgBindDispatch(PFN_vkGetInstanceProcAddr gipa, VkInstance instance) {
+    return g_lsfg.bind ? g_lsfg.bind(gipa, instance) : false;
+}
 VkrLsfg* FgLsfgCreate(VkDevice device, VkPhysicalDevice physical_device, const char* cache_path,
                       bool allow_fp16) {
     return g_lsfg.create ? g_lsfg.create(device, physical_device, cache_path, allow_fp16) : nullptr;

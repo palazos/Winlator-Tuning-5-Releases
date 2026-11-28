@@ -31,7 +31,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     private float sharpness = .5f;
     private boolean frameGenRequested, frameGenEnabled, paused;
     private String frameGenCache;
-    private String frameGenEngine = "lsfg";
+    private String frameGenEngine = "";
     private int frameGenMultiplier = 2, frameGenTargetRate = -1, frameGenFlowScale = 70;
     private float frameGenRefresh = 60f;
     // Tuning is a separate engine from LSFG/WFG. X++ reaches it through the
@@ -462,7 +462,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     }
     @Override public synchronized void setFrameGenerationEngine(String engine) {
         if (!frameGenRequested && !frameGenEnabled)
-            frameGenEngine = "wfg".equals(engine) ? "wfg" : "lsfg";
+            frameGenEngine = "wfg".equals(engine) ? "wfg" : "lsfg".equals(engine) ? "lsfg" : "";
     }
     @Override public synchronized void setFrameGen(boolean enabled, int mode, int quality, int multiplier) {
         if (!isVulkanBackend()) {
@@ -536,8 +536,10 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
             int multiplier, int targetRate, int flowScalePercent, float refreshRate) {
         frameGenCache = cachePath;
         // Tuning already owns the swapchain. Keep LSFG/WFG configured but off.
-        frameGenRequested = !tuningFrameGen && isVulkanBackend() && enabled && ("wfg".equals(frameGenEngine) ||
-            (cachePath != null && !cachePath.isEmpty()));
+        boolean wfg = "wfg".equals(frameGenEngine);
+        boolean lsfg = "lsfg".equals(frameGenEngine);
+        frameGenRequested = !tuningFrameGen && isVulkanBackend() && enabled &&
+            (wfg || (lsfg && cachePath != null && !cachePath.isEmpty()));
         frameGenRefresh = refreshRate >= 1f ? refreshRate : 60f;
         setFrameGenerationSettings(multiplier, targetRate, flowScalePercent);
     }
@@ -547,7 +549,8 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
             tuningFrameGen = false;
             applyTuningFrameGen();
         }
-        if (enabled && !"wfg".equals(frameGenEngine) && (frameGenCache == null || !new File(frameGenCache).isFile())) {
+        if (enabled && !"lsfg".equals(frameGenEngine) && !"wfg".equals(frameGenEngine)) return false;
+        if (enabled && "lsfg".equals(frameGenEngine) && (frameGenCache == null || !new File(frameGenCache).isFile())) {
             File cache = LosslessScaling.resolveCacheFile(getContext(), true);
             if (cache == null) return false;
             frameGenCache = cache.getAbsolutePath();

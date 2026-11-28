@@ -2,6 +2,8 @@ package com.winlator.cmod.ui.settings
 
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.uiStr
+import android.graphics.Color
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,9 +48,24 @@ fun FrameGenerationSettings(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var cacheStatus by remember { mutableIntStateOf(LosslessScaling.getStatus(context, true)) }
+    // A shortcut can still say LSFG after that module is uninstalled.
+    val activeEngine = if (FrameGenEngine.isAvailable(context, engine)) engine
+        else FrameGenEngine.idAt(context, 0)
+    LaunchedEffect(engine) {
+        if (engine != FrameGenEngine.LSFG && engine != FrameGenEngine.WFG) return@LaunchedEffect
+        if (FrameGenEngine.isAvailable(context, engine)) return@LaunchedEffect
+        if (activeEngine != engine) onEngineChanged(activeEngine)
+        if (enabled) onEnabledChanged(false)
+    }
+    var cacheStatus by remember {
+        mutableIntStateOf(
+            if (activeEngine == FrameGenEngine.LSFG) LosslessScaling.getStatus(context, true)
+            else LosslessScaling.STATUS_NOT_INSTALLED
+        )
+    }
     var importing by remember { mutableStateOf(false) }
     var enableAfterImport by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     fun refreshStatus(): Boolean {
         cacheStatus = LosslessScaling.getStatus(context, true)
@@ -59,12 +77,17 @@ fun FrameGenerationSettings(
         cacheStatus = LosslessScaling.getStatus(context, true)
         if (status == LosslessScaling.STATUS_OK) {
             val variant = LosslessScaling.variantName(LosslessScaling.getVariant(context, true))
-            Toast.makeText(context, if (source.isBlank()) uiStr(R.string.ui_lsfg_shaders_imported_1_s, variant) else uiStr(R.string.ui_lsfg_shaders_imported_1_s_from_2_s, variant, source), Toast.LENGTH_LONG).show()
+            val text = if (source.isBlank()) uiStr(R.string.ui_lsfg_shaders_imported_1_s, variant)
+                else uiStr(R.string.ui_lsfg_shaders_imported_1_s_from_2_s, variant, source)
+            notice = text
+            showReadableNotice(context, text)
             if (enableAfterImport) onEnabledChanged(true)
             enableAfterImport = false
         } else {
             enableAfterImport = false
-            Toast.makeText(context, losslessStatusText(status), Toast.LENGTH_LONG).show()
+            val text = losslessStatusText(status)
+            notice = text
+            showReadableNotice(context, text)
         }
     }
 
@@ -81,7 +104,7 @@ fun FrameGenerationSettings(
     }
 
     SettingsCard {
-        val useWfg = engine == FrameGenEngine.WFG
+        val useWfg = activeEngine == FrameGenEngine.WFG
         val engineLabels = FrameGenEngine.labels(context).toList()
         if (engineLabels.isEmpty()) {
             Text(
@@ -92,7 +115,7 @@ fun FrameGenerationSettings(
             )
             return@SettingsCard
         }
-        val engineIndex = FrameGenEngine.indexOf(context, engine).let { if (it >= 0) it else 0 }
+        val engineIndex = FrameGenEngine.indexOf(context, activeEngine).let { if (it >= 0) it else 0 }
             .coerceIn(0, engineLabels.lastIndex)
         val selectedLabel = engineLabels[engineIndex]
         SettingChoice(uiStr(R.string.ui_frame_generation_engine), selectedLabel, engineLabels) { selected ->
@@ -103,7 +126,7 @@ fun FrameGenerationSettings(
             // Switching to LSFG must not arm it without its imported shaders.
             if (next == FrameGenEngine.LSFG && enabled && !refreshStatus()) onEnabledChanged(false)
         }
-        if (FrameGenEngine.TUNING == FrameGenEngine.normalize(engine)) {
+        if (activeEngine.isEmpty() || FrameGenEngine.TUNING == activeEngine) {
             SettingsDivider()
             Text("Tuning FG is turned on and adjusted from the in-game sidebar.",
                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -116,8 +139,12 @@ fun FrameGenerationSettings(
                 enableAfterImport = false
                 onEnabledChanged(false)
             } else if (useWfg || refreshStatus()) {
+                notice = null
                 onEnabledChanged(true)
             } else {
+                val text = losslessStatusText(cacheStatus)
+                notice = text
+                showReadableNotice(context, text)
                 enableAfterImport = true
                 picker.launch(arrayOf("application/octet-stream", "application/x-msdownload", "*/*"))
             }
@@ -152,6 +179,15 @@ fun FrameGenerationSettings(
             }
         }
 
+        notice?.let { text ->
+            Text(
+                text,
+                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (cacheStatus == LosslessScaling.STATUS_OK) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error
+            )
+        }
         if (!useWfg) {
             SettingsDivider()
             Row(
@@ -168,6 +204,22 @@ fun FrameGenerationSettings(
         }
         }
     }
+}
+
+private fun showReadableNotice(context: android.content.Context, text: String) {
+    // The app theme forces TextView text to white, and the system toast is white.
+    val view = TextView(context).apply {
+        this.text = text
+        setTextColor(Color.BLACK)
+        setBackgroundColor(Color.WHITE)
+        val pad = (14 * resources.displayMetrics.density).toInt()
+        setPadding(pad, pad, pad, pad)
+        textSize = 15f
+    }
+    Toast(context).apply {
+        duration = Toast.LENGTH_LONG
+        this.view = view
+    }.show()
 }
 
 private fun losslessStatusText(status: Int): String = when (status) {

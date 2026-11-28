@@ -22,6 +22,7 @@ FG_LOADER_EXPORT bool FgNativeHasLsfg(void);
 FG_LOADER_EXPORT bool FgNativeHasWfg(void);
 FG_LOADER_EXPORT bool FgNativeHasTuning(void);
 
+FG_LOADER_EXPORT bool FgLsfgBindDispatch(PFN_vkGetInstanceProcAddr gipa, VkInstance instance);
 FG_LOADER_EXPORT VkrLsfg* FgLsfgCreate(VkDevice device, VkPhysicalDevice physical_device,
                                        const char* cache_path, bool allow_fp16);
 FG_LOADER_EXPORT void FgLsfgDestroy(VkrLsfg* lsfg);
