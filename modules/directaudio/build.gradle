@@ -1,6 +1,7 @@
 plugins {
     id 'com.android.library'
     id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 android {
@@ -20,8 +21,20 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+composeCompiler {
+    includeSourceInformation = false
 }
 
 dependencies {
     implementation project(':modules:directaudio-api')
+    compileOnly platform('androidx.compose:compose-bom:2025.08.00')
+    compileOnly 'androidx.compose.ui:ui'
+    compileOnly 'androidx.compose.foundation:foundation'
+    compileOnly 'androidx.compose.material3:material3'
 }

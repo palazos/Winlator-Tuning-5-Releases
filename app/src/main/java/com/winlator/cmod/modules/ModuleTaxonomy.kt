@@ -9,6 +9,7 @@ object ModuleTaxonomy {
     const val AUTHOR_UPSTREAM = "Ludashi"
     const val AUTHOR_LSFG = "Eden"
     const val AUTHOR_WFG = "qwertypower"
+    const val AUTHOR_BANNERLATOR = "Bannerlator"
 
     const val CATEGORY_FRAME_GEN = "Frame Gen"
     const val CATEGORY_INPUT = "Input"
@@ -25,10 +26,11 @@ object ModuleTaxonomy {
     )
 
     fun authorOf(moduleId: String): String = when (moduleId) {
-        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES, ModuleIds.FG_TUNING, ModuleIds.STEAMPATCHES, ModuleIds.DIRECTAUDIO -> AUTHOR_OURS
+        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES, ModuleIds.FG_TUNING, ModuleIds.STEAMPATCHES -> AUTHOR_OURS
         ModuleIds.STORES -> AUTHOR_UPSTREAM
         ModuleIds.FG_LSFG -> AUTHOR_LSFG
         ModuleIds.FG_WFG -> AUTHOR_WFG
+        ModuleIds.DIRECTAUDIO -> AUTHOR_BANNERLATOR
         else -> ""
     }
 
@@ -37,7 +39,8 @@ object ModuleTaxonomy {
         AUTHOR_UPSTREAM -> 1
         AUTHOR_LSFG -> 2
         AUTHOR_WFG -> 3
-        else -> 4
+        AUTHOR_BANNERLATOR -> 4
+        else -> 5
     }
 
     fun categoryOf(moduleId: String): String = when (moduleId) {

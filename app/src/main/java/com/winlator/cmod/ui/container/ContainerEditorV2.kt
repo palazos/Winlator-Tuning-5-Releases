@@ -785,7 +785,9 @@ private fun ContainerCategoryV2(
                     micEnabled = s.directAudioMic,
                     onMicChanged = { s.directAudioMic = it },
                     onDriverChanged = { s.audio = it },
-                    onOptionsConfirmed = { s.audioOptions.putAll(it) }
+                    onOptionsConfirmed = { s.audioOptions.putAll(it) },
+                    bufferEnv = { s.envVars },
+                    onBufferEnv = { s.envVars = it }
                 )
                 SettingsDivider()
                 val hudEntries = listOf("Off", "Classic", "Modern")

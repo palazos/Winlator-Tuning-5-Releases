@@ -2,6 +2,7 @@ package com.winlator.cmod.directaudio.plugin
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.Composable
 import com.winlator.cmod.directaudio.api.DirectAudioContract
 import com.winlator.cmod.directaudio.api.DirectAudioLaunch
 import com.winlator.cmod.directaudio.api.DirectAudioPlugin
@@ -53,6 +54,15 @@ class DirectAudioPluginImpl : DirectAudioPlugin {
             relayCommand = "",
             relayEnv = emptyList(),
         )
+    }
+
+    override fun bufferLaunchKeys(env: String): Map<String, String> = DirectAudioBuffer.launchKeys(env)
+
+    override fun runtimeMailbox(env: String): String = DirectAudioBuffer.mailbox(env)
+
+    @Composable
+    override fun AudioPanel(readEnv: String, writeEnv: String, persist: Boolean, onApply: (String) -> Unit) {
+        DirectAudioBuffer.Panel(readEnv, writeEnv, persist, onApply)
     }
 
     private fun copyFile(src: File, dst: File) {

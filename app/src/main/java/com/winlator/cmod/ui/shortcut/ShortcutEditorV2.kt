@@ -377,6 +377,12 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
         save()
     }
 
+    fun saveBufferEnv(raw: String) {
+        envVars = raw
+        shortcut.putExtra("envVars", raw.ifBlank { null })
+        save()
+    }
+
     fun selectGraphicsDriver(value: String) {
         graphicsDriver = value
         shortcut.putExtra("graphicsDriver", value)
@@ -1062,7 +1068,9 @@ private fun ShortcutCategoryV2(
                         s.audio = it
                         s.extra("audioDriver", it)
                     },
-                    onOptionsConfirmed = s::setAudioOptions
+                    onOptionsConfirmed = s::setAudioOptions,
+                    bufferEnv = { s.envVars },
+                    onBufferEnv = s::saveBufferEnv
                 )
                 SettingsDivider()
                 SettingToggle(uiStr(R.string.ui_fullscreen_stretched), s.fullscreen) {

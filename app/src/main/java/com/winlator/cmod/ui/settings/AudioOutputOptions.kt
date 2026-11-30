@@ -32,6 +32,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.winlator.cmod.R
 import com.winlator.cmod.directaudio.api.DirectAudioContract
+import com.winlator.cmod.modules.runtime.DirectAudioBridge
 import com.winlator.cmod.core.AudioOutputSettings
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.ui.uiStr
@@ -48,13 +49,17 @@ internal fun AudioDriverOptions(
     extraDriverId: String? = null,
     micEnabled: Boolean = false,
     onMicChanged: ((Boolean) -> Unit)? = null,
+    bufferEnv: () -> String = { "" },
+    onBufferEnv: ((String) -> Unit)? = null,
     onDriverChanged: (String) -> Unit,
     onOptionsConfirmed: (Map<String, String>) -> Unit
 ) {
     val alsa = driver == "alsa-oboe"
     val hasConfiguration = alsa || driver == "pulse-audio-gn"
+    val directBuffer = driver == DirectAudioContract.DRIVER_ID && onBufferEnv != null && DirectAudioBridge.hasBufferPresets()
     val configurationLabel = uiStr(R.string.audio_configuration)
     var configuring by remember(driver) { mutableStateOf(false) }
+    var configuringBuffer by remember(driver) { mutableStateOf(false) }
     val entries = if (extraDriverId != null && extraDriverId !in driverEntries) driverEntries + extraDriverId else driverEntries
     val context = androidx.compose.ui.platform.LocalContext.current
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -70,8 +75,11 @@ internal fun AudioDriverOptions(
                     onDriverChanged(StringUtils.parseIdentifier(original))
                 }
             }
-            if (hasConfiguration) {
-                IconButton(onClick = { configuring = true }, modifier = Modifier.padding(end = 6.dp)) {
+            if (hasConfiguration || directBuffer) {
+                IconButton(
+                    onClick = { if (directBuffer) configuringBuffer = true else configuring = true },
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
                     Icon(Icons.Outlined.Settings, contentDescription = configurationLabel)
                 }
             }
@@ -84,6 +92,21 @@ internal fun AudioDriverOptions(
                 } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+    }
+    if (configuringBuffer && directBuffer) {
+        val read = bufferEnv()
+        AlertDialog(
+            onDismissRequest = { configuringBuffer = false },
+            title = { Text("Direct Audio") },
+            text = {
+                DirectAudioBridge.AudioPanel(read, read, persist = true) {
+                    onBufferEnv?.invoke(it)
+                    configuringBuffer = false
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { configuringBuffer = false }) { Text(uiStr(R.string.cancel)) } }
+        )
     }
     if (configuring && hasConfiguration) {
         AudioOutputDialog(

@@ -2,6 +2,7 @@ package com.winlator.cmod.modules.runtime
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.Composable
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.core.EnvVars
@@ -92,6 +93,36 @@ object DirectAudioBridge {
         )
         if (mic) env.put(DirectAudioContract.MIC_ENV, "1")
         return true
+    }
+
+    /** True when the installed module can set the driver's buffer. */
+    @JvmStatic
+    fun hasBufferPresets(): Boolean = plugin?.bufferLaunchKeys("")?.isNotEmpty() == true
+
+    /** Turns a saved preset into the env the driver reads, and clears the live mailbox. */
+    @JvmStatic
+    fun applyBuffer(context: Context, env: EnvVars) {
+        val keys = plugin?.bufferLaunchKeys(env.toString()).orEmpty()
+        if (keys.isEmpty()) return
+        listOf("PERF", "ADAPTIVE", "BF", "MS", "MBF").forEach { env.remove("BANNER_AUDIO_DIRECT_$it") }
+        keys.forEach { (name, value) -> env.put(name, value) }
+        val mailbox = File(context.filesDir, "banner_audio_directaudio.rt")
+        if (mailbox.exists()) mailbox.delete()
+        env.put("BANNER_AUDIO_DIRECT_RUNTIME", mailbox.absolutePath)
+    }
+
+    /** Writes the mailbox the running driver polls. */
+    @JvmStatic
+    fun writeRuntime(context: Context, env: String) {
+        val text = plugin?.runtimeMailbox(env).orEmpty()
+        if (text.isEmpty()) return
+        File(context.filesDir, "banner_audio_directaudio.rt").writeText(text)
+    }
+
+    @Composable
+    @JvmStatic
+    fun AudioPanel(readEnv: String, writeEnv: String, persist: Boolean, onApply: (String) -> Unit) {
+        plugin?.AudioPanel(readEnv, writeEnv, persist, onApply)
     }
 
     @JvmStatic

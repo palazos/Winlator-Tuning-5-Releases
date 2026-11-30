@@ -1422,6 +1422,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 android.util.Log.w("XServerDisplayActivity", "Direct Audio unavailable, using Alsa-Oboe");
                 audioDriver = Container.DEFAULT_AUDIO_DRIVER;
                 changeWineAudioDriver();
+            } else {
+                com.winlator.cmod.modules.runtime.DirectAudioBridge.applyBuffer(this, envVars);
             }
         }
         if (audioDriver.equals("alsa-oboe")) {
@@ -4188,6 +4190,32 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     public Shortcut getShortcut() {
         return shortcut;
+    }
+
+    public boolean usesDirectAudio() {
+        return "directaudio".equals(audioDriver);
+    }
+
+    /** Env that holds the current buffer preset. A shortcut choice wins over the container. */
+    public String directAudioReadEnv() {
+        if (shortcut != null) {
+            String own = shortcut.getExtra("envVars", "");
+            if (own != null && own.contains("BANNER_AUDIO_DIRECT_PRESET=")) return own;
+        }
+        return container != null && container.getEnvVars() != null ? container.getEnvVars() : "";
+    }
+
+    /** Env the in-game panel merges into. Only the launching shortcut is written. */
+    public String directAudioWriteEnv() {
+        if (shortcut == null) return "";
+        String own = shortcut.getExtra("envVars", "");
+        return own != null ? own : "";
+    }
+
+    public void saveDirectAudioEnv(String env) {
+        if (shortcut == null) return;
+        shortcut.putExtra("envVars", env);
+        shortcut.saveData();
     }
 
     public void setDXWrapper(String dxwrapper) {

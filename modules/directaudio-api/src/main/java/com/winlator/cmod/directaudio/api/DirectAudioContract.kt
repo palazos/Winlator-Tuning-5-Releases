@@ -1,6 +1,7 @@
 package com.winlator.cmod.directaudio.api
 
 import android.content.Context
+import androidx.compose.runtime.Composable
 
 /** Paths and ids the product shell and the dex plugin share. */
 object DirectAudioContract {
@@ -36,4 +37,13 @@ interface DirectAudioPlugin {
     fun noteUnloaded()
     fun supports(wineVersion: String?): Boolean
     fun prepare(context: Context, wineLibPath: String, winePrefixPath: String): DirectAudioLaunch?
+
+    /** Driver env for this launch. Empty when this module build has no buffer presets. */
+    fun bufferLaunchKeys(env: String): Map<String, String> = emptyMap()
+
+    /** Mailbox body the running driver polls. Empty when this build has no live buffer. */
+    fun runtimeMailbox(env: String): String = ""
+
+    /** Preset list. [readEnv] supplies the current choice. [writeEnv] is the string the choice is merged into. */
+    @Composable fun AudioPanel(readEnv: String, writeEnv: String, persist: Boolean, onApply: (String) -> Unit) {}
 }
