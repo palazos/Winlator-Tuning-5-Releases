@@ -14,16 +14,18 @@ object ModuleTaxonomy {
     const val CATEGORY_INPUT = "Input"
     const val CATEGORY_NETWORK = "Network"
     const val CATEGORY_STORES = "Stores"
+    const val CATEGORY_AUDIO = "Audio"
 
     private val categoryOrder = listOf(
         CATEGORY_FRAME_GEN,
         CATEGORY_INPUT,
         CATEGORY_NETWORK,
-        CATEGORY_STORES
+        CATEGORY_STORES,
+        CATEGORY_AUDIO
     )
 
     fun authorOf(moduleId: String): String = when (moduleId) {
-        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES, ModuleIds.FG_TUNING, ModuleIds.STEAMPATCHES -> AUTHOR_OURS
+        ModuleIds.VPN, ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES, ModuleIds.FG_TUNING, ModuleIds.STEAMPATCHES, ModuleIds.DIRECTAUDIO -> AUTHOR_OURS
         ModuleIds.STORES -> AUTHOR_UPSTREAM
         ModuleIds.FG_LSFG -> AUTHOR_LSFG
         ModuleIds.FG_WFG -> AUTHOR_WFG
@@ -43,6 +45,7 @@ object ModuleTaxonomy {
         ModuleIds.TOUCHSIM, ModuleIds.CONTROLLER_IMPROVES -> CATEGORY_INPUT
         ModuleIds.VPN -> CATEGORY_NETWORK
         ModuleIds.STORES, ModuleIds.STEAMPATCHES -> CATEGORY_STORES
+        ModuleIds.DIRECTAUDIO -> CATEGORY_AUDIO
         else -> "Other"
     }
 

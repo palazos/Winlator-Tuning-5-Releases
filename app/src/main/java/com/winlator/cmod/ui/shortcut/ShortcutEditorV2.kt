@@ -2,6 +2,8 @@
 
 package com.winlator.cmod.ui.shortcut
 
+import com.winlator.cmod.directaudio.api.DirectAudioContract
+import com.winlator.cmod.modules.runtime.DirectAudioBridge
 import com.winlator.cmod.ui.uiOptionLabel
 import com.winlator.cmod.ui.uiStr
 
@@ -241,6 +243,7 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     var builtinDecoder by mutableStateOf(shortcut.getBuiltinDecoder())
     var softwareDecoding by mutableStateOf(shortcut.getSoftwareDecoding())
     var audio by mutableStateOf(shortcut.getAudioDriver())
+    var directAudioMic by mutableStateOf(shortcut.getExtra(DirectAudioContract.MIC_EXTRA, shortcut.container.getExtra(DirectAudioContract.MIC_EXTRA, "0")) == "1")
     val audioOptions = mutableStateMapOf<String, String>().apply {
         for (key in audioOutputKeys) {
             shortcut.getExtra(key).takeIf { it.isNotEmpty() }?.let { put(key, it) }
@@ -442,6 +445,22 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
         OpenGLDriverDefaults.initialize(context, shortcut.container)
         OpenGLDriverDefaults.migrateAutomaticMesaOverride(shortcut)
         ShortcutEditorStateV2(shortcut)
+    }
+    LaunchedEffect(state.audio, shortcut.container.wineVersion) {
+        val raw = shortcut.getExtra("audioDriver", "")
+        val explicit = raw.isNotEmpty() &&
+            com.winlator.cmod.core.StringUtils.parseIdentifier(raw) == DirectAudioContract.DRIVER_ID
+        val inherited = !explicit && shortcut.container.audioDriver == DirectAudioContract.DRIVER_ID
+        if ((explicit || inherited || state.audio == DirectAudioContract.DRIVER_ID) &&
+            !DirectAudioBridge.supports(context, shortcut.container.wineVersion)
+        ) {
+            state.audio = Container.DEFAULT_AUDIO_DRIVER
+            state.directAudioMic = false
+            if (explicit) {
+                state.extra("audioDriver", Container.DEFAULT_AUDIO_DRIVER)
+                state.extra(DirectAudioContract.MIC_EXTRA, null)
+            }
+        }
     }
     val scope = rememberCoroutineScope()
     var presetsMenu by remember { mutableStateOf(false) }
@@ -1033,6 +1052,12 @@ private fun ShortcutCategoryV2(
                     audioEntries,
                     value = { s.audioOptions[it].orEmpty() },
                     inherited = { s.shortcut.container.getExtra(it) },
+                    extraDriverId = DirectAudioBridge.driverEntry(context, s.shortcut.container.wineVersion),
+                    micEnabled = s.directAudioMic,
+                    onMicChanged = {
+                        s.directAudioMic = it
+                        s.extra(DirectAudioContract.MIC_EXTRA, if (it) "1" else "0")
+                    },
                     onDriverChanged = {
                         s.audio = it
                         s.extra("audioDriver", it)

@@ -59,6 +59,7 @@ import com.winlator.cmod.modules.ModuleInstaller
 import com.winlator.cmod.modules.ModuleTaxonomy
 import com.winlator.cmod.modules.authorLabel
 import com.winlator.cmod.modules.categoryLabel
+import com.winlator.cmod.modules.runtime.DirectAudioBridge
 import com.winlator.cmod.modules.runtime.SteamPatchesBridge
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
@@ -388,6 +389,7 @@ private fun activate(context: Context, moduleId: String) {
         ModuleIds.CONTROLLER_IMPROVES -> ControllerImprovesBridge.attach(context)
         ModuleIds.STORES -> StoresBridge.attach(context)
         ModuleIds.STEAMPATCHES -> SteamPatchesBridge.attach(context)
+        ModuleIds.DIRECTAUDIO -> DirectAudioBridge.attach(context)
     }
     if (moduleId in ModuleIds.FRAME_GEN_IDS) FgEngineRegistry.refreshNative(context)
 }

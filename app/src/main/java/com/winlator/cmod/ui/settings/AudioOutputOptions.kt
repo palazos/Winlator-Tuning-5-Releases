@@ -25,7 +25,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.winlator.cmod.R
+import com.winlator.cmod.directaudio.api.DirectAudioContract
 import com.winlator.cmod.core.AudioOutputSettings
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.ui.uiStr
@@ -39,6 +45,9 @@ internal fun AudioDriverOptions(
     driverEntries: List<String>,
     value: (String) -> String,
     inherited: ((String) -> String)? = null,
+    extraDriverId: String? = null,
+    micEnabled: Boolean = false,
+    onMicChanged: ((Boolean) -> Unit)? = null,
     onDriverChanged: (String) -> Unit,
     onOptionsConfirmed: (Map<String, String>) -> Unit
 ) {
@@ -46,21 +55,33 @@ internal fun AudioDriverOptions(
     val hasConfiguration = alsa || driver == "pulse-audio-gn"
     val configurationLabel = uiStr(R.string.audio_configuration)
     var configuring by remember(driver) { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            // Keep the saved driver identifier compatible with existing containers.
-            val labels = driverEntries.associateWith {
-                if (StringUtils.parseIdentifier(it) == "pulse-audio-gn") "PulseAudio-Oboe" else it
+    val entries = if (extraDriverId != null && extraDriverId !in driverEntries) driverEntries + extraDriverId else driverEntries
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onMicChanged?.invoke(true)
+    }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                val labels = entries.associateWith { audioDriverLabel(it) }
+                val selected = entries.firstOrNull { StringUtils.parseIdentifier(it).equals(driver, true) }
+                SettingChoice(uiStr(R.string.audio_driver), labels[selected] ?: audioDriverLabel(driver), labels.values.toList()) { label ->
+                    val original = labels.entries.firstOrNull { it.value == label }?.key ?: label
+                    onDriverChanged(StringUtils.parseIdentifier(original))
+                }
             }
-            val selected = driverEntries.firstOrNull { StringUtils.parseIdentifier(it).equals(driver, true) }
-            SettingChoice(uiStr(R.string.audio_driver), labels[selected] ?: driver, labels.values.toList()) { label ->
-                val original = labels.entries.firstOrNull { it.value == label }?.key ?: label
-                onDriverChanged(StringUtils.parseIdentifier(original))
+            if (hasConfiguration) {
+                IconButton(onClick = { configuring = true }, modifier = Modifier.padding(end = 6.dp)) {
+                    Icon(Icons.Outlined.Settings, contentDescription = configurationLabel)
+                }
             }
         }
-        if (hasConfiguration) {
-            IconButton(onClick = { configuring = true }, modifier = Modifier.padding(end = 6.dp)) {
-                Icon(Icons.Outlined.Settings, contentDescription = configurationLabel)
+        if (driver == DirectAudioContract.DRIVER_ID && onMicChanged != null) {
+            SettingToggle("Microphone", micEnabled) { enabled ->
+                if (!enabled) onMicChanged(false)
+                else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    onMicChanged(true)
+                } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
     }
@@ -73,6 +94,12 @@ internal fun AudioDriverOptions(
             onConfirm = onOptionsConfirmed
         )
     }
+}
+
+private fun audioDriverLabel(entry: String): String = when (StringUtils.parseIdentifier(entry)) {
+    "pulse-audio-gn" -> "PulseAudio-Oboe"
+    DirectAudioContract.DRIVER_ID -> DirectAudioContract.DRIVER_LABEL
+    else -> entry
 }
 
 @Composable

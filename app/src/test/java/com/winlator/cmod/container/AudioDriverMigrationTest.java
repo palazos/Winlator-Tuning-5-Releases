@@ -55,4 +55,11 @@ public class AudioDriverMigrationTest {
         game.putExtra("audioDriver", "");
         assertEquals("pulse-audio-gn", game.getAudioDriver());
     }
+
+    @Test public void directAudioIdIsKeptUntilALaunchRewritesIt() {
+        Container container = new Container(1);
+        container.setAudioDriver("directaudio");
+        assertEquals("directaudio", container.getAudioDriver());
+        assertEquals("Direct Audio", Container.getAudioDriverLabel("directaudio"));
+    }
 }

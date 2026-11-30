@@ -597,6 +597,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
             isMouseDisabled = "1".equals(container.getExtra("disableMouse", ""));
         }
 
+        audioDriver = com.winlator.cmod.modules.runtime.DirectAudioBridge.effectiveDriver(
+                this, wineVersion, container, shortcut);
+
         if ("1".equals(gameExtra("touchSim"))) {
             if (isRelativeMouseMovement) gameExtraPut("enableRelativeMouse", null);
             isRelativeMouseMovement = false;
@@ -1074,6 +1077,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         if (environment != null)
             environment.stopEnvironmentComponents();
+        com.winlator.cmod.modules.runtime.DirectAudioBridge.stop();
         if (winHandler != null)
             winHandler.stop();
         if (wineRequestHandler != null)
@@ -1408,6 +1412,17 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     shortcut != null ? shortcut.getExtra(AudioOutputSettings.API, api) : api,
                     shortcut != null ? shortcut.getExtra(AudioOutputSettings.BUFFER, buffer) : buffer,
                     shortcut != null ? shortcut.getExtra(AudioOutputSettings.LATENCY, latency) : latency);
+        }
+        if ("directaudio".equals(audioDriver)) {
+            boolean mic = com.winlator.cmod.modules.runtime.DirectAudioBridge.micWanted(container, shortcut)
+                    && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (!com.winlator.cmod.modules.runtime.DirectAudioBridge.activate(this, mic, envVars,
+                    wineInfo != null && wineInfo.path != null ? new File(wineInfo.path, "lib/wine") : null,
+                    imageFs.wineprefix != null ? new File(imageFs.wineprefix) : null)) {
+                android.util.Log.w("XServerDisplayActivity", "Direct Audio unavailable, using Alsa-Oboe");
+                audioDriver = Container.DEFAULT_AUDIO_DRIVER;
+                changeWineAudioDriver();
+            }
         }
         if (audioDriver.equals("alsa-oboe")) {
             environment.addComponent(new ALSAComponent(this, imageFs));
@@ -4195,6 +4210,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "alsa");
                 } else if (audioDriver.equals("pulse-audio-gn")) {
                     registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse");
+                } else if (audioDriver.equals("directaudio")) {
+                    registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "directaudio");
                 }
             }
             container.putExtra("audioDriver", audioDriver);

@@ -9,6 +9,7 @@ object ModuleIds {
     const val CONTROLLER_IMPROVES = "controller-improves"
     const val STORES = "stores"
     const val STEAMPATCHES = "steampatches"
+    const val DIRECTAUDIO = "directaudio"
 
     val FRAME_GEN_IDS = listOf(FG_TUNING, FG_LSFG, FG_WFG)
 }

@@ -127,6 +127,8 @@ object ModuleInstaller {
             com.winlator.cmod.modules.runtime.StoresBridge.purge(app)
         } else if (moduleId == ModuleIds.STEAMPATCHES) {
             com.winlator.cmod.modules.runtime.SteamPatchesBridge.noteUnloaded()
+        } else if (moduleId == ModuleIds.DIRECTAUDIO) {
+            com.winlator.cmod.modules.runtime.DirectAudioBridge.noteUnloaded()
         } else {
             com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         }

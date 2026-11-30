@@ -1,0 +1,10 @@
+Direct Audio for Winlator Tuning.
+
+This Proton's unix ntdll is bionic (Android libc), so the package ships Bannerlator's
+in-process wine11 driver, not the glibc relay build.
+
+source tree The412Banner/Bannerlator
+wine11 driver version 1.4.0
+sdk28 for 4 KB pages, sdk35 for 16 KB pages
+
+The driver links libaaudio and runs inside Wine. BANNER_AUDIO_DIRECT_MIC=1 opens the microphone.

@@ -1,0 +1,66 @@
+// Build the on-demand Direct Audio package: module.json + runtime.jar + relay + Wine driver.
+
+def directAudioOutDir = new File(layout.buildDirectory.get().asFile, "directaudio")
+def directAudioDexDir = new File(directAudioOutDir, "dex")
+def directAudioRuntimeJar = new File(directAudioOutDir, "runtime.jar")
+def directAudioModuleJson = rootProject.file("modules/directaudio/packaging/module.json")
+def directAudioSourceNote = rootProject.file("modules/directaudio/packaging/SOURCE.txt")
+def directAudioPayload = rootProject.file("modules/directaudio/payload")
+def directAudioClassesJar = rootProject.file(
+    "modules/directaudio/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar"
+)
+
+def directAudioBuildToolsDir = new File(android.sdkDirectory, "build-tools").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+def directAudioD8Path = directAudioBuildToolsDir != null ? new File(directAudioBuildToolsDir, "d8").absolutePath : "d8"
+
+tasks.register("buildDirectAudioModuleDex", Exec) {
+    dependsOn(":modules:directaudio:bundleLibCompileToJarDebug")
+    inputs.file(directAudioClassesJar)
+    outputs.dir(directAudioDexDir)
+    doFirst {
+        directAudioDexDir.mkdirs()
+        directAudioDexDir.listFiles()?.each { it.delete() }
+    }
+    workingDir directAudioDexDir
+    commandLine = [
+        directAudioD8Path,
+        "--min-api", "28",
+        "--output", directAudioDexDir.absolutePath,
+        directAudioClassesJar.absolutePath
+    ]
+}
+
+tasks.register("packageDirectAudioRuntimeJar") {
+    dependsOn("buildDirectAudioModuleDex")
+    inputs.dir(directAudioDexDir)
+    outputs.file(directAudioRuntimeJar)
+    doLast {
+        def dex = new File(directAudioDexDir, "classes.dex")
+        if (!dex.isFile()) throw new GradleException("d8 did not produce classes.dex for directaudio")
+        directAudioRuntimeJar.parentFile.mkdirs()
+        def jar = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(directAudioRuntimeJar))
+        try {
+            jar.putNextEntry(new java.util.zip.ZipEntry("classes.dex"))
+            jar.write(dex.bytes)
+            jar.closeEntry()
+        } finally {
+            jar.close()
+        }
+    }
+}
+
+tasks.register("packageDirectAudioModule", Zip) {
+    dependsOn("packageDirectAudioRuntimeJar")
+    archiveFileName = "directaudio-module.zip"
+    destinationDirectory = directAudioOutDir
+    from(directAudioModuleJson) { rename { "module.json" } }
+    from(directAudioSourceNote)
+    from(directAudioRuntimeJar)
+    from(directAudioPayload)
+}
+
+tasks.register("cleanDirectAudioModuleAsset", Delete) {
+    delete file("src/main/assets/tuning-modules/directaudio-module.zip")
+}
+
+preBuild.dependsOn("packageDirectAudioModule", "cleanDirectAudioModuleAsset")

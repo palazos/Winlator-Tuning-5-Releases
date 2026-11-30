@@ -277,6 +277,10 @@ public class Container {
             case "pulse-audio":
             case "pulse-audio-gn":
                 return "pulse-audio-gn";
+            case "directaudio":
+                // Keep the token even before the bridge attaches. Launch and the editors
+                // rewrite it to Alsa-Oboe when the module cannot run this Proton.
+                return "directaudio";
             default:
                 // ALSA and the retired Oboe backend now use the direct ALSA–Oboe plugin.
                 return DEFAULT_AUDIO_DRIVER;
@@ -284,7 +288,9 @@ public class Container {
     }
 
     public static String getAudioDriverLabel(String audioDriver) {
-        return "pulse-audio-gn".equals(normalizeAudioDriver(audioDriver)) ? "PulseAudio-GN" : "Alsa-Oboe";
+        String id = normalizeAudioDriver(audioDriver);
+        if ("directaudio".equals(id)) return "Direct Audio";
+        return "pulse-audio-gn".equals(id) ? "PulseAudio-GN" : "Alsa-Oboe";
     }
 
     public void setAudioDriver(String audioDriver) {

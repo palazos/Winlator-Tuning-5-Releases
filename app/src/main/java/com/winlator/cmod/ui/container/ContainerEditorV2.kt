@@ -2,6 +2,8 @@
 
 package com.winlator.cmod.ui.container
 
+import com.winlator.cmod.directaudio.api.DirectAudioContract
+import com.winlator.cmod.modules.runtime.DirectAudioBridge
 import com.winlator.cmod.ui.uiOptionLabel
 import com.winlator.cmod.ui.uiStr
 
@@ -148,7 +150,13 @@ private class ContainerEditorStateV2(
     var screen by mutableStateOf(editing?.screenSize ?: Container.DEFAULT_SCREEN_SIZE)
     var builtinDecoder by mutableStateOf(editing?.getBuiltinDecoder() ?: "gstreamer")
     var softwareDecoding by mutableStateOf(editing?.getSoftwareDecoding() ?: false)
-    var audio by mutableStateOf(editing?.audioDriver ?: Container.DEFAULT_AUDIO_DRIVER)
+    var audio by mutableStateOf(run {
+        val current = editing?.audioDriver ?: Container.DEFAULT_AUDIO_DRIVER
+        if (current == DirectAudioContract.DRIVER_ID && !DirectAudioBridge.supports(context, editing?.wineVersion)) {
+            Container.DEFAULT_AUDIO_DRIVER
+        } else current
+    })
+    var directAudioMic by mutableStateOf(editing?.getExtra(DirectAudioContract.MIC_EXTRA, "0") == "1")
     val audioOptions = mutableStateMapOf<String, String>().apply {
         for (key in audioOutputKeys) {
             editing?.getExtra(key)?.takeIf { it.isNotEmpty() }?.let { put(key, it) }
@@ -322,7 +330,7 @@ private class ContainerEditorStateV2(
     }
 
     fun fingerprint(): String = listOf(
-        name, screen, audio, audioOptions.toSortedMap(), builtinDecoder, softwareDecoding, hudMode, locale, soundFont,
+        name, screen, audio, directAudioMic, audioOptions.toSortedMap(), builtinDecoder, softwareDecoding, hudMode, locale, soundFont,
         fullscreen, desktopTheme, desktopBackground, wallpaperStamp, mouseWarp, drives,
         displayServer, renderer, rendererPresentMode, rendererDriver, filterMode, surfaceFormat, trueDisplayX,
         displayXPerformanceMode, displayXPresentAtRefreshRate, displayXPresentMode, displayXDynamicRange,
@@ -486,6 +494,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
         container.setBuiltinDecoder(state.builtinDecoder)
         container.setSoftwareDecoding(state.softwareDecoding)
         container.setAudioDriver(state.audio)
+        container.putExtra(DirectAudioContract.MIC_EXTRA, if (state.directAudioMic) "1" else null)
         for (key in audioOutputKeys) {
             container.putExtra(key, state.audioOptions[key])
         }
@@ -585,7 +594,8 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
                     .put("frameGenTargetRate", state.frameGenTargetRate.toString())
                     .put("frameGenFlowScale", state.frameGenFlowScale.toString())
                     .put("openGlDefaultInitialized", if (state.openGlDefaultInitialized) "1" else "0")
-                    .put("autoMesaGlVersionOverride", "0"))
+                    .put("autoMesaGlVersionOverride", "0")
+                    .put(DirectAudioContract.MIC_EXTRA, if (state.directAudioMic) "1" else "0"))
             }
             manager.createContainerAsync(data, contents) { created ->
                 creating = false
@@ -758,13 +768,22 @@ private fun ContainerCategoryV2(
             SettingsCard {
                 SettingText(uiStr(R.string.name), s.name) { s.name = it }
                 SettingsDivider()
-                SettingWineRuntimeChoice(uiStr(R.string.ui_wine_proton), s.runtime, runtimes, installing, installWine) { s.runtime = it }
+                SettingWineRuntimeChoice(uiStr(R.string.ui_wine_proton), s.runtime, runtimes, installing, installWine) { picked ->
+                    s.runtime = picked
+                    if (s.audio == DirectAudioContract.DRIVER_ID && !DirectAudioBridge.supports(context, picked)) {
+                        s.audio = Container.DEFAULT_AUDIO_DRIVER
+                        s.directAudioMic = false
+                    }
+                }
             }
             SettingsCard {
                 AudioDriverOptions(
                     s.audio,
                     audioEntries,
                     value = { s.audioOptions[it].orEmpty() },
+                    extraDriverId = DirectAudioBridge.driverEntry(context, s.runtime),
+                    micEnabled = s.directAudioMic,
+                    onMicChanged = { s.directAudioMic = it },
                     onDriverChanged = { s.audio = it },
                     onOptionsConfirmed = { s.audioOptions.putAll(it) }
                 )

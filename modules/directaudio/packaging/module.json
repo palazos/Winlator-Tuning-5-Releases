@@ -1,0 +1,14 @@
+{
+  "moduleId": "directaudio",
+  "version": "0.1.2",
+  "minProductVersion": 23,
+  "displayName": "Direct Audio",
+  "description": "Direct Audio for Proton 11. Game sound goes through AAudio, and games can use the microphone when that switch is on.",
+  "engineSlot": null,
+  "requires": [],
+  "conflicts": [],
+  "provides": ["direct-audio"],
+  "uiContributions": [],
+  "dex": ["runtime.jar"],
+  "nativeLibs": []
+}

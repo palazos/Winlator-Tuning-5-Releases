@@ -72,6 +72,7 @@ import com.winlator.cmod.modules.ModuleVersions
 import com.winlator.cmod.modules.ModuleIds
 import com.winlator.cmod.modules.authorLabel
 import com.winlator.cmod.modules.categoryLabel
+import com.winlator.cmod.modules.runtime.DirectAudioBridge
 import com.winlator.cmod.modules.runtime.SteamPatchesBridge
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
@@ -167,6 +168,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                         ModuleIds.CONTROLLER_IMPROVES -> ControllerImprovesBridge.attach(context)
                         ModuleIds.STORES -> StoresBridge.attach(context)
                         ModuleIds.STEAMPATCHES -> SteamPatchesBridge.attach(context)
+                        ModuleIds.DIRECTAUDIO -> DirectAudioBridge.attach(context)
                     }
                     withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
                     (context as? ComponentActivity)?.invalidateOptionsMenu()
@@ -311,6 +313,7 @@ private fun TuningModulesScreen(onClose: () -> Unit) {
                                                             ModuleIds.CONTROLLER_IMPROVES -> ControllerImprovesBridge.noteUnloaded()
                                                             ModuleIds.STORES -> StoresBridge.noteUnloaded()
                                                             ModuleIds.STEAMPATCHES -> SteamPatchesBridge.noteUnloaded()
+                                                            ModuleIds.DIRECTAUDIO -> DirectAudioBridge.noteUnloaded()
                                                         }
                                                         withContext(Dispatchers.IO) { ModuleUpdateWatch.refresh(context) }
                                                         (context as? ComponentActivity)?.invalidateOptionsMenu()
