@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
@@ -37,7 +36,8 @@ import com.winlator.cmod.ui.library.LibraryTopIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val UpdateArrowGreen = Color(0xFF43A047)
+private val UpdateDotGreen = Color(0xFF43A047)
+private const val UPDATE_DOT_COLOR = 0xFF43A047.toInt()
 
 object TuningModulesEntry {
     const val MENU_ID = 0x544D // 'TM'
@@ -49,13 +49,13 @@ object TuningModulesEntry {
 
     @JvmStatic
     fun bindMenuItem(item: MenuItem, context: Context) {
-        val base = ContextCompat.getDrawable(context, R.drawable.ic_settings)?.mutate() ?: return
+        val base = ContextCompat.getDrawable(context, R.drawable.ui_ic_extension)?.mutate() ?: return
         if (ModuleUpdateWatch.pendingCount.value == 0) {
             item.icon = base
             return
         }
-        val px = (12 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        val layers = LayerDrawable(arrayOf(base, UpdateArrowDrawable(px)))
+        val px = (8 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val layers = LayerDrawable(arrayOf(base, UpdateDotDrawable()))
         layers.setLayerSize(1, px, px)
         layers.setLayerGravity(1, Gravity.TOP or Gravity.END)
         item.icon = layers
@@ -73,7 +73,7 @@ object TuningModulesEntry {
 
 @Composable
 fun ModuleUpdateMark(modifier: Modifier = Modifier, markSize: Dp = 14.dp) {
-    Canvas(modifier.size(markSize)) { drawPath(updateArrowPath(size), UpdateArrowGreen) }
+    Canvas(modifier.size(markSize)) { drawPath(updateArrowPath(size), UpdateDotGreen) }
 }
 
 private fun updateArrowPath(size: Size): ComposePath = ComposePath().apply {
@@ -99,39 +99,27 @@ fun TuningModulesTopIcon() {
     Box {
         LibraryTopIcon(Icons.Outlined.Extension, false) { TuningModulesEntry.show(context) }
         if (updates > 0) {
-            ModuleUpdateMark(
+            Canvas(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 2.dp),
-                markSize = 12.dp
-            )
+                    .padding(top = 6.dp, end = 6.dp)
+                    .size(8.dp)
+            ) { drawCircle(UpdateDotGreen) }
         }
     }
 }
 
-private class UpdateArrowDrawable(private val sizePx: Int) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF43A047.toInt() }
+/** Green update badge. Ignores toolbar tint so the dot stays green. */
+private class UpdateDotDrawable : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = UPDATE_DOT_COLOR }
 
     override fun draw(canvas: Canvas) {
-        val w = bounds.width().toFloat()
-        val h = bounds.height().toFloat()
-        val path = Path().apply {
-            moveTo(w / 2f, 0f)
-            lineTo(w, h * 0.42f)
-            lineTo(w * 0.68f, h * 0.42f)
-            lineTo(w * 0.68f, h)
-            lineTo(w * 0.32f, h)
-            lineTo(w * 0.32f, h * 0.42f)
-            lineTo(0f, h * 0.42f)
-            close()
-        }
-        canvas.drawPath(path, paint)
+        val b = bounds
+        canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), b.width() / 2f, paint)
     }
 
-    override fun getIntrinsicWidth() = sizePx
-    override fun getIntrinsicHeight() = sizePx
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
