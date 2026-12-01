@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gyro_title">Giroscópio</string>
+    <string name="gyro_enabled">Ativar</string>
+    <string name="gyro_target">Destino</string>
+    <string name="gyro_target_left">Analógico esquerdo</string>
+    <string name="gyro_target_right">Analógico direito</string>
+    <string name="gyro_target_mouse">Simulação do mouse</string>
+    <string name="gyro_mode">Modo</string>
+    <string name="gyro_mode_hold">Inclinação</string>
+    <string name="gyro_mode_rate">Giro</string>
+    <string name="gyro_axis_x">Horizontal</string>
+    <string name="gyro_axis_y">Vertical</string>
+    <string name="gyro_source_none">Nenhuma</string>
+    <string name="gyro_source_roll">Inclinar aos lados</string>
+    <string name="gyro_source_pitch">Inclinar à frente</string>
+    <string name="gyro_source_yaw">Girar</string>
+    <string name="gyro_invert">Inverter</string>
+    <string name="gyro_deadzone">Zona morta</string>
+    <string name="gyro_hold_scale">Graus até o fundo</string>
+    <string name="gyro_rate_scale">Graus por segundo até o fundo</string>
+    <string name="gyro_recalibrate">Recalibrar</string>
+</resources>

@@ -3,6 +3,10 @@ package com.winlator.cmod.ui.inputcontrols
 import com.winlator.cmod.ui.uiStr
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.ui.viewinterop.AndroidView
+import com.winlator.cmod.modules.runtime.GyroBridge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -158,6 +162,7 @@ private fun InputControlsScreen(model: InputControlsModel, callbacks: InputContr
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item { ProfileSection(model, selectedName, callbacks) }
+                    item { GyroCard(model.selectedProfileId) }
                     item { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) }
                     item { TransferActions(callbacks) }
                     item { EditorButton(callbacks) }
@@ -196,6 +201,7 @@ private fun PortraitContent(model: InputControlsModel, selectedName: String, cal
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { ProfileSection(model, selectedName, callbacks) }
+        item { GyroCard(model.selectedProfileId) }
         item { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) }
         item { TransferActions(callbacks) }
         item { EditorButton(callbacks) }
@@ -317,6 +323,23 @@ private fun RoundAction(icon: androidx.compose.ui.graphics.vector.ImageVector, d
     ) {
         IconButton(onClick = onClick) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+}
+
+@Composable
+private fun GyroCard(profileId: Int) {
+    AndroidView(
+        modifier = Modifier.fillMaxWidth(),
+        factory = { context ->
+            FrameLayout(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                visibility = View.GONE
+            }
+        },
+        update = { frame -> GyroBridge.bindProfileCard(frame, profileId) }
+    )
 }
 
 @Composable

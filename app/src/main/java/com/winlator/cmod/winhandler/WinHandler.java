@@ -84,6 +84,14 @@ public class WinHandler {
     private boolean xinputDisabledInitialized = false;
 
     private int fallbackSlot = -1;
+    private final Object gyroLock = new Object();
+    private final GamepadState gyroNeutral = new GamepadState();
+    private final GamepadState gyroMix = new GamepadState();
+    private boolean gyroStickActive;
+    private float gyroLx;
+    private float gyroLy;
+    private float gyroRx;
+    private float gyroRy;
 
     private final InputManager inputManager;
     private final InputManager.InputDeviceListener inputDeviceListener;
@@ -657,26 +665,53 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
         });
     }
 
+    /** Adds the gyro contribution onto player 1 at send time. The stored stick is left as-is. */
+    public void setGyroStick(float lx, float ly, float rx, float ry) {
+        synchronized (gyroLock) {
+            gyroStickActive = true;
+            gyroLx = lx;
+            gyroLy = ly;
+            gyroRx = rx;
+            gyroRy = ry;
+        }
+        flushGyro();
+    }
+
+    public void clearGyroStick() {
+        boolean wasActive;
+        synchronized (gyroLock) {
+            wasActive = gyroStickActive || gyroLx != 0f || gyroLy != 0f || gyroRx != 0f || gyroRy != 0f;
+            gyroStickActive = false;
+            gyroLx = 0f;
+            gyroLy = 0f;
+            gyroRx = 0f;
+            gyroRy = 0f;
+        }
+        if (wasActive) flushGyro();
+    }
+
     public void sendGamepadState() {
         final ControlsProfile profile = activity.getInputControlsView().getProfile();
-        if (profile == null) {
+        final boolean gyroVirtual = gyroTargetsVirtual();
+        if (profile == null && !gyroVirtual) {
             releaseSlot(OSC_DEVICE_ID);
             return;
         }
 
-        final GamepadState gamepadState = profile.getGamepadState();
-        final boolean useVirtualGamepad = profile.isVirtualGamepad()
-                && activity.getInputControlsView().isShowTouchscreenControls();
+        final GamepadState gamepadState = profile != null ? profile.getGamepadState() : gyroNeutral;
+        final boolean useVirtualGamepad = gyroVirtual
+                || (profile != null
+                && profile.isVirtualGamepad()
+                && activity.getInputControlsView().isShowTouchscreenControls());
 
         if (useVirtualGamepad) {
             int slot = assignSlot(OSC_DEVICE_ID);
             if (slot >= 0 && writers[slot] != null) {
-                writers[slot].writeGamepadState(gamepadState);
+                writeMixed(OSC_DEVICE_ID, slot, gamepadState);
             }
-        } else {
+        } else if (!gyroVirtual) {
             releaseSlot(OSC_DEVICE_ID);
         }
-
     }
 
     public void sendGamepadState(ExternalController controller) {
@@ -689,7 +724,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
             if (profileController != null && profileController.getControllerBindingCount() > 0) {
                 int slot = assignSlot(controller.getDeviceId());
                 if (slot >= 0 && writers[slot] != null) {
-                    writers[slot].writeGamepadState(controller.remappedState);
+                    writeMixed(controller.getDeviceId(), slot, controller.remappedState);
                 }
                 return;
             }
@@ -697,8 +732,74 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
         int slot = assignSlot(controller.getDeviceId());
         if (slot >= 0 && writers[slot] != null) {
-            writers[slot].writeGamepadState(controller.state);
+            writeMixed(controller.getDeviceId(), slot, controller.state);
         }
+    }
+
+    private void flushGyro() {
+        Integer physical = playerOnePhysicalId();
+        if (physical != null) {
+            if (!deviceToSlot.containsKey(physical)
+                    && fakeInputBasePath != null && !fakeInputBasePath.isEmpty()) {
+                assignConnectedDeviceIfPossible(physical, "gyro");
+            }
+            if (deviceToSlot.containsKey(physical)) {
+                ExternalController controller = getController(physical);
+                if (controller != null) sendGamepadState(controller);
+            }
+            return;
+        }
+        sendGamepadState();
+    }
+
+    private boolean gyroTargetsVirtual() {
+        synchronized (gyroLock) {
+            return gyroStickActive && playerOnePhysicalId() == null;
+        }
+    }
+
+    private void writeMixed(int deviceId, int slot, GamepadState source) {
+        if (writers[slot] == null || source == null) return;
+        synchronized (gyroLock) {
+            GamepadState outgoing = source;
+            if (gyroStickActive && deviceId == gyroTargetDeviceId()) {
+                gyroMix.copy(source);
+                gyroMix.thumbLX = clampStick(source.thumbLX + gyroLx);
+                gyroMix.thumbLY = clampStick(source.thumbLY + gyroLy);
+                gyroMix.thumbRX = clampStick(source.thumbRX + gyroRx);
+                gyroMix.thumbRY = clampStick(source.thumbRY + gyroRy);
+                outgoing = gyroMix;
+            }
+            writers[slot].writeGamepadState(outgoing);
+        }
+    }
+
+    private int gyroTargetDeviceId() {
+        Integer physical = playerOnePhysicalId();
+        return physical != null ? physical : OSC_DEVICE_ID;
+    }
+
+    private Integer playerOnePhysicalId() {
+        Integer slotted = null;
+        int bestSlot = Integer.MAX_VALUE;
+        for (Map.Entry<Integer, Integer> entry : new HashMap<>(deviceToSlot).entrySet()) {
+            if (entry.getKey() == OSC_DEVICE_ID) continue;
+            if (entry.getValue() < bestSlot) {
+                bestSlot = entry.getValue();
+                slotted = entry.getKey();
+            }
+        }
+        if (slotted != null) return slotted;
+        for (int id : getConnectedGamepadDeviceIds()) {
+            if (ExternalController.isGameController(InputDevice.getDevice(id))) return id;
+        }
+        return null;
+    }
+
+    private static float clampStick(float value) {
+        if (value > 1f) return 1f;
+        if (value < -1f) return -1f;
+        return value;
     }
 
     private int assignSlot(int deviceId) {

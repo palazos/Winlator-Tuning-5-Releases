@@ -10,6 +10,7 @@ object ModuleIds {
     const val STORES = "stores"
     const val STEAMPATCHES = "steampatches"
     const val DIRECTAUDIO = "directaudio"
+    const val GYRO = "gyro"
 
     val FRAME_GEN_IDS = listOf(FG_TUNING, FG_LSFG, FG_WFG)
 }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gyro_title">Gyroscope</string>
+    <string name="gyro_enabled">Enable</string>
+    <string name="gyro_target">Target</string>
+    <string name="gyro_target_left">Analog Stick Left</string>
+    <string name="gyro_target_right">Analog Stick Right</string>
+    <string name="gyro_target_mouse">Mouse Simulation</string>
+    <string name="gyro_mode">Mode</string>
+    <string name="gyro_mode_hold">Hold</string>
+    <string name="gyro_mode_rate">Rate</string>
+    <string name="gyro_axis_x">Horizontal</string>
+    <string name="gyro_axis_y">Vertical</string>
+    <string name="gyro_source_none">None</string>
+    <string name="gyro_source_roll">Roll</string>
+    <string name="gyro_source_pitch">Pitch</string>
+    <string name="gyro_source_yaw">Yaw</string>
+    <string name="gyro_invert">Invert</string>
+    <string name="gyro_deadzone">Deadzone</string>
+    <string name="gyro_hold_scale">Degrees to full</string>
+    <string name="gyro_rate_scale">Degrees per second to full</string>
+    <string name="gyro_recalibrate">Recalibrate</string>
+</resources>

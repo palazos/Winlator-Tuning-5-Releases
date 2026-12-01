@@ -129,6 +129,8 @@ object ModuleInstaller {
             com.winlator.cmod.modules.runtime.SteamPatchesBridge.noteUnloaded()
         } else if (moduleId == ModuleIds.DIRECTAUDIO) {
             com.winlator.cmod.modules.runtime.DirectAudioBridge.noteUnloaded()
+        } else if (moduleId == ModuleIds.GYRO) {
+            com.winlator.cmod.modules.runtime.GyroBridge.noteUnloaded()
         } else {
             com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(app, moduleId)
         }

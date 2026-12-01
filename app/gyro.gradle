@@ -1,0 +1,62 @@
+// Build the on-demand gyro package: module.json + runtime.jar (classes.dex).
+
+def gyroOutDir = new File(layout.buildDirectory.get().asFile, "gyro")
+def gyroDexDir = new File(gyroOutDir, "dex")
+def gyroRuntimeJar = new File(gyroOutDir, "runtime.jar")
+def gyroModuleJson = rootProject.file("modules/gyro/packaging/module.json")
+def gyroClassesJar = rootProject.file(
+    "modules/gyro/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar"
+)
+
+def gyroBuildToolsDir = new File(android.sdkDirectory, "build-tools").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+def gyroD8Path = gyroBuildToolsDir != null ? new File(gyroBuildToolsDir, "d8").absolutePath : "d8"
+
+tasks.register("buildGyroModuleDex", Exec) {
+    dependsOn(":modules:gyro:bundleLibCompileToJarDebug")
+    inputs.file(gyroClassesJar)
+    outputs.dir(gyroDexDir)
+    doFirst {
+        gyroDexDir.mkdirs()
+        gyroDexDir.listFiles()?.each { it.delete() }
+    }
+    workingDir gyroDexDir
+    commandLine = [
+        gyroD8Path,
+        "--min-api", "28",
+        "--output", gyroDexDir.absolutePath,
+        gyroClassesJar.absolutePath
+    ]
+}
+
+tasks.register("packageGyroRuntimeJar") {
+    dependsOn("buildGyroModuleDex")
+    inputs.dir(gyroDexDir)
+    outputs.file(gyroRuntimeJar)
+    doLast {
+        def dex = new File(gyroDexDir, "classes.dex")
+        if (!dex.isFile()) throw new GradleException("d8 did not produce classes.dex for gyro")
+        gyroRuntimeJar.parentFile.mkdirs()
+        def jar = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(gyroRuntimeJar))
+        try {
+            jar.putNextEntry(new java.util.zip.ZipEntry("classes.dex"))
+            jar.write(dex.bytes)
+            jar.closeEntry()
+        } finally {
+            jar.close()
+        }
+    }
+}
+
+tasks.register("packageGyroModule", Zip) {
+    dependsOn("packageGyroRuntimeJar")
+    archiveFileName = "gyro-module.zip"
+    destinationDirectory = gyroOutDir
+    from(gyroModuleJson) { rename { "module.json" } }
+    from(gyroRuntimeJar)
+}
+
+tasks.register("cleanGyroModuleAsset", Delete) {
+    delete file("src/main/assets/tuning-modules/gyro-module.zip")
+}
+
+preBuild.dependsOn("packageGyroModule", "cleanGyroModuleAsset")

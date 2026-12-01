@@ -211,7 +211,12 @@ public class InputControlsFragment extends Fragment {
                         requireContext(),
                         R.string.do_you_want_to_remove_this_profile,
                         () -> {
+                            int removedId = currentProfile.id;
                             manager.removeProfile(currentProfile);
+                            if (manager.getProfile(removedId) == null) {
+                                com.winlator.cmod.modules.runtime.GyroBridge.onProfileDeleted(
+                                        requireContext(), removedId);
+                            }
                             currentProfile = null;
                             refreshCompose();
                         }

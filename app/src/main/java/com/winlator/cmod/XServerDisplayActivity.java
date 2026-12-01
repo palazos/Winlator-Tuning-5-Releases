@@ -107,6 +107,8 @@ import com.winlator.cmod.widget.LogView;
 import com.winlator.cmod.widget.MagnifierView;
 import com.winlator.cmod.modules.runtime.TouchSimBridge;
 import com.winlator.cmod.modules.runtime.ControllerImprovesBridge;
+import com.winlator.cmod.modules.runtime.GyroBridge;
+import com.winlator.cmod.gyro.api.GyroSessionHost;
 import com.winlator.cmod.controllerimproves.api.ControllerOpacityListener;
 import com.winlator.cmod.controllerimproves.api.ControllerProfileInfo;
 import com.winlator.cmod.controllerimproves.api.ControllerSidebarHost;
@@ -1160,6 +1162,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             boolean steamGame = shortcut != null && !shortcut.getExtra("steamAppId").isEmpty();
             com.winlator.cmod.modules.runtime.StoresBridge.endGameSession(getApplicationContext(), steamGame);
         }
+        GyroBridge.endSession();
         super.onDestroy();
     }
 
@@ -3185,8 +3188,48 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     private void setupSidebarInputControls() {
         if (inputControlsView == null || inputControlsManager == null) return;
-        if (ControllerImprovesBridge.bindSidebar(this, controllerSidebarHost())) return;
-        setupLudashiInputControls();
+        if (!ControllerImprovesBridge.bindSidebar(this, controllerSidebarHost())) {
+            setupLudashiInputControls();
+        }
+        bindGyro();
+    }
+
+    private void bindGyro() {
+        int profileId = 0;
+        if (inputControlsView != null && inputControlsView.getProfile() != null) {
+            profileId = inputControlsView.getProfile().id;
+        }
+        GyroBridge.bindSession(this, profileId, new GyroSessionHost() {
+            @Override
+            public int displayRotation() {
+                return getWindowManager().getDefaultDisplay().getRotation();
+            }
+
+            @Override
+            public void onStick(float lx, float ly, float rx, float ry) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || winHandler == null) return;
+                    winHandler.setGyroStick(lx, ly, rx, ry);
+                });
+            }
+
+            @Override
+            public void onMouse(int dx, int dy) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || winHandler == null || (dx == 0 && dy == 0)) return;
+                    winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                });
+            }
+
+            @Override
+            public void clearStick() {
+                runOnUiThread(() -> {
+                    if (isFinishing() || winHandler == null) return;
+                    winHandler.clearGyroStick();
+                });
+            }
+        });
+        GyroBridge.bindSidebar(this);
     }
 
     private ControllerSidebarHost controllerSidebarHost() {
@@ -3661,6 +3704,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         inputControlsView.invalidate();
         winHandler.sendGamepadState();
+        GyroBridge.onProfileChanged(profile.id);
     }
 
     private void hideInputControls() {
@@ -3679,6 +3723,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         inputControlsView.invalidate();
         winHandler.sendGamepadState();
+        GyroBridge.onProfileChanged(0);
     }
 
     public String getHudGraphicsFallback() {

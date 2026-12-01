@@ -391,6 +391,7 @@ dependencies {
     implementation project(':modules:vpn-api')
     implementation project(':modules:touchsim-api')
     implementation project(':modules:controllerimproves-api')
+    implementation project(':modules:gyro-api')
     implementation project(':modules:directaudio-api')
     implementation project(':modules:stores-api')
     implementation project(':modules:steampatches-api')
@@ -424,6 +425,7 @@ apply from: 'vpn.gradle'
 apply from: 'fg.gradle'
 apply from: 'touchsim.gradle'
 apply from: 'controllerimproves.gradle'
+apply from: 'gyro.gradle'
 apply from: 'directaudio.gradle'
 apply from: 'stores.gradle'
 apply from: 'steampatches.gradle'
