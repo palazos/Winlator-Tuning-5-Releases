@@ -152,15 +152,18 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
                     if (readyCallback != null) readyCallback.run();
                     return;
                 }
-                // Wine can give a game window a WM_HINTS group leader other than itself, and then
-                // the application-content check never passes even though frames are presented.
+                // Same signal Java uses: a content notification on a mapped application
+                // window (WM_HINTS group is itself). The Present-only check missed
+                // Steam draws and held this bar until the timeout.
+                // Some Wine windows never name themselves as the group leader, so a
+                // presented frame still dismisses the bar after 8s.
                 boolean contentTimedOut = false;
-                if (started && nativeHasContent(handle)) {
+                if (started && !nativeStartupContent(handle) && nativeHasContent(handle)) {
                     long now = android.os.SystemClock.uptimeMillis();
                     if (firstContentAt == 0) firstContentAt = now;
                     contentTimedOut = now - firstContentAt >= 8000L;
                 }
-                if (started && (nativeHasApplicationContent(handle) || contentTimedOut)) {
+                if (started && (nativeStartupContent(handle) || contentTimedOut)) {
                     ready = true;
                     if (readyCallback != null) readyCallback.run();
                     return;
@@ -600,7 +603,6 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     private static native String nativeError(long handle);
     private static native boolean nativeHasContent(long handle);
     private static native long nativeFocusHandle(long handle);
-    private static native boolean nativeHasApplicationContent(long handle);
     private static native boolean nativeHasWindow(long handle, long hwnd);
     private static native void nativeSetTuningFrameGen(long handle, boolean enabled, int mode,
             int quality, int multiplier, float hz);
