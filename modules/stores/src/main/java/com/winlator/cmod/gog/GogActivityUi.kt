@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.steam.ImmersiveSteamActivity
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.ImageView
@@ -114,7 +115,7 @@ class GogActivityUi : StoresActivityHost {
                         fun openGame() { com.winlator.cmod.stores.StoreDetailLauncher.open(this@GogScreen, "gog", game.id) }
                         OutlinedCard(onClick = ::openGame, shape = RoundedCornerShape(16.dp)) {
                             AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
-                                update = { Glide.with(it).load(cachedArt ?: game.image).error(R.drawable.ic_gog).into(it) },
+                                update = { Glide.with(it).load(cachedArt ?: game.image).error(it.context.hostDrawable("ic_gog", R.drawable.ic_gog)).into(it) },
                                 onRelease = { Glide.with(it.context.applicationContext).clear(it) }, modifier = Modifier.fillMaxWidth().padding(6.dp).aspectRatio(460f / 215f).clip(RoundedCornerShape(12.dp)))
                             Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

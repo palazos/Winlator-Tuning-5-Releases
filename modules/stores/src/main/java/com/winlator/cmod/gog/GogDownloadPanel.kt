@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.bumptech.glide.Glide
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.ui.uiStr
 import org.json.JSONObject
 import kotlinx.coroutines.launch
@@ -39,7 +40,7 @@ import java.io.File
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val art = remember(id, state.revision) { File(context.cacheDir, "gog-art/$id.jpg").takeIf { it.isFile } }
                 AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
-                    update = { Glide.with(it).load(art ?: record.optString("image")).error(R.drawable.ic_gog).into(it) }, onRelease = { Glide.with(it.context.applicationContext).clear(it) }, modifier = Modifier.size(54.dp))
+                    update = { Glide.with(it).load(art ?: record.optString("image")).error(it.context.hostDrawable("ic_gog", R.drawable.ic_gog)).into(it) }, onRelease = { Glide.with(it.context.applicationContext).clear(it) }, modifier = Modifier.size(54.dp))
                 Column(Modifier.weight(1f)) { Text(record.optString("title"), style = MaterialTheme.typography.titleSmall); Text(status, style = MaterialTheme.typography.bodySmall) }
                 if (active) Column {
                     TextButton(enabled = state.cancellable, onClick = { GogLibrary.cancelled = true; GogApi.cancelWork() }) { Text(uiStr(R.string.gog_pause_download)) }

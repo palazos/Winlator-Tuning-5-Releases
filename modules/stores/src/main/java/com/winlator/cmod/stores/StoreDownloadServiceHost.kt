@@ -99,7 +99,6 @@ class StoreDownloadServiceHost : StoresServiceHost {
                 persist("installing", bytes, bytes)
                 StoreInstalls.publish(this@start, game, staging, container)
                 persist("completed", bytes, bytes)
-                DownloadNotifications.completed(this@start, 312, "store-downloads", selected.title, game.title)
                 runCatching { StoreTransfers.removePartial(root, game, source) }
             } catch (error: Exception) {
                 val stopped = StoreSessions.paused || !StoreSessions.live(selected)

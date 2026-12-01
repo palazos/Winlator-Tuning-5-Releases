@@ -72,7 +72,7 @@ class StoreActivityUi : StoresActivityHost {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.steam_ui_back)) }
-                Icon(androidx.compose.ui.res.painterResource(store.icon), null, Modifier.size(40.dp), tint = androidx.compose.ui.graphics.Color.Unspecified)
+                Icon(androidx.compose.ui.res.painterResource(storeIcon(store)), null, Modifier.size(40.dp), tint = androidx.compose.ui.graphics.Color.Unspecified)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(store.title, style = MaterialTheme.typography.headlineLarge)
@@ -124,7 +124,7 @@ class StoreActivityUi : StoresActivityHost {
                             fun open() { StoreDetailLauncher.open(this@Screen, store.id, game.id) }
                             OutlinedCard(onClick = ::open, shape = RoundedCornerShape(16.dp)) {
                                 AndroidView(factory = { android.widget.ImageView(it).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
-                                    update = { Glide.with(it).load(art ?: game.image).error(store.icon).into(it) }, onRelease = { Glide.with(it.context.applicationContext).clear(it) },
+                                    update = { Glide.with(it).load(art ?: game.image).error(it.context.storeIcon(store)).into(it) }, onRelease = { Glide.with(it.context.applicationContext).clear(it) },
                                     modifier = Modifier.fillMaxWidth().padding(6.dp).aspectRatio(460f / 215f).clip(RoundedCornerShape(12.dp)))
                                 Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -161,7 +161,7 @@ class StoreActivityUi : StoresActivityHost {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AndroidView(factory = { android.widget.ImageView(it) }, update = {
                     val image = game?.image.orEmpty()
-                    if (it.tag != image) { it.tag = image; Glide.with(it).load(image).error(store.icon).into(it) }
+                    if (it.tag != image) { it.tag = image; Glide.with(it).load(image).error(it.context.storeIcon(store)).into(it) }
                 }, onRelease = { Glide.with(it.context.applicationContext).clear(it) }, modifier = Modifier.size(48.dp))
                 Column(Modifier.weight(1f)) { Text(game?.title ?: store.title, style = MaterialTheme.typography.titleSmall); Text(label, style = MaterialTheme.typography.bodySmall) }
                 if (active) TextButton(onClick = { StoreSessions.cancel(store) }) { Text(uiStr(R.string.steam_ui_pause)) }

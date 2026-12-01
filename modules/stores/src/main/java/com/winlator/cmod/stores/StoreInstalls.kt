@@ -194,7 +194,7 @@ internal object StoreInstalls {
         val canvas = Canvas(icon)
         if (bitmap != null) {
             canvas.drawBitmap(bitmap, null, android.graphics.Rect(0, 0, 64, 64), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)); bitmap.recycle()
-        } else context.getDrawable(game.store.icon)?.apply { setBounds(0, 0, 64, 64); draw(canvas) }
+        } else context.getDrawable(context.storeIcon(game.store))?.apply { setBounds(0, 0, 64, 64); draw(canvas) }
         val target = File(container.getIconsDir(64), "${game.store.id}-${game.key}.png")
         target.parentFile?.mkdirs()
         target.outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }; icon.recycle()

@@ -98,9 +98,9 @@ object AboutComposeDialog {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(uiStr(R.string.app_info_developed_by), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { uri.openUri("https://github.com/StevenMXZ") },
+                    TextButton(onClick = { uri.openUri("https://github.com/palazos") },
                         modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                        Text("StevenMXZ", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        Text("Palazos", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface)
                         Text(uiStr(R.string.app_info_maintainer), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -110,15 +110,15 @@ object AboutComposeDialog {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(uiStr(R.string.app_info_forked_from), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { uri.openUri("https://github.com/Pipetto-crypto/winlator") },
+                    TextButton(onClick = { uri.openUri("https://github.com/StevenMXZ/Winlator-Ludashi") },
                         modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
                         Icon(Icons.Outlined.AccountTree, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Winlator", style = MaterialTheme.typography.titleMedium,
+                            Text("Winlator Ludashi", style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface)
-                            Text("pipetto-crypto", style = MaterialTheme.typography.bodySmall,
+                            Text("StevenMXZ", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))

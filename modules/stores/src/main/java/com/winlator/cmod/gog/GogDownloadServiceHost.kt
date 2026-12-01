@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.core.ContainerSessionGate
 import com.winlator.cmod.core.unpack.Innoextract
@@ -182,7 +183,7 @@ class GogDownloadServiceHost : StoresServiceHost {
                 val canvas = android.graphics.Canvas(icon)
                 if (bitmap != null) {
                     canvas.drawBitmap(bitmap, null, android.graphics.Rect(0, 0, 64, 64), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)); bitmap.recycle()
-                } else context.getDrawable(com.winlator.cmod.R.drawable.ic_gog)?.apply { setBounds(0, 0, 64, 64); draw(canvas) }
+                } else context.getDrawable(context.hostDrawable("ic_gog", com.winlator.cmod.R.drawable.ic_gog))?.apply { setBounds(0, 0, 64, 64); draw(canvas) }
                 iconFile.parentFile?.mkdirs()
                 iconFile.outputStream().use { icon.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; icon.recycle()
                 val shortcut = File(record.getString("shortcut")).canonicalFile

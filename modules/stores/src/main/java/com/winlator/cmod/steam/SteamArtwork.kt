@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestBuilder
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import org.json.JSONObject
 
 internal object SteamArtwork {
@@ -50,9 +51,10 @@ internal object SteamArtwork {
 
     fun request(context: Context, url: String): RequestBuilder<Drawable> {
         val glide = Glide.with(context)
-        if (url.isBlank()) return glide.load(R.drawable.ic_steam)
+        val steam = context.hostDrawable("ic_steam", R.drawable.ic_steam)
+        if (url.isBlank()) return glide.load(steam)
         return urls(url).asReversed().fold<String, RequestBuilder<Drawable>?>(null) { fallback, candidate ->
-            glide.load(candidate).let { if (fallback == null) it.error(R.drawable.ic_steam) else it.error(fallback) }
+            glide.load(candidate).let { if (fallback == null) it.error(steam) else it.error(fallback) }
         }!!
     }
 }

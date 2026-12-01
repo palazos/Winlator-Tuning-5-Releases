@@ -18,10 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
 import com.winlator.cmod.stores.*
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.gog.GogActivity
 import com.winlator.cmod.gog.GogSettings
 import com.winlator.cmod.gog.GogSettingsActivity
@@ -48,7 +50,7 @@ class StoresActivityUi : StoresActivityHost {
                             Row(Modifier.fillMaxWidth().clickable {
                                 startActivity(Intent(this@create, if (enabled) StoreActivity::class.java else StoreSettingsScreen::class.java).putExtra("store", store.id))
                             }.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Icon(painterResource(store.icon), null, Modifier.size(52.dp), tint = Color.Unspecified)
+                                Icon(painterResource(LocalContext.current.hostDrawable("ic_${store.id}", store.icon)), null, Modifier.size(52.dp), tint = Color.Unspecified)
                                 Column(Modifier.weight(1f)) {
                                     Text(store.title, style = MaterialTheme.typography.titleLarge)
                                     Text(uiStr(if (enabled) R.string.steam_ui_account_downloads else R.string.gog_integration_disabled), style = MaterialTheme.typography.bodySmall)
@@ -70,7 +72,7 @@ class StoresActivityUi : StoresActivityHost {
                             Row(Modifier.fillMaxWidth().clickable {
                                 startActivity(Intent(this@create, if (!enabled) settings else if (gog) GogActivity::class.java else SteamActivity::class.java))
                             }.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Icon(painterResource(if (gog) R.drawable.ic_gog else R.drawable.ic_steam), null, Modifier.size(52.dp), tint = if (gog) Color.Unspecified else Color.White)
+                                Icon(painterResource(LocalContext.current.hostDrawable(if (gog) "ic_gog" else "ic_steam", if (gog) R.drawable.ic_gog else R.drawable.ic_steam)), null, Modifier.size(52.dp), tint = if (gog) Color.Unspecified else Color.White)
                                 Column(Modifier.weight(1f)) {
                                     Text(if (gog) "GOG" else "Steam", style = MaterialTheme.typography.titleLarge)
                                     Text(uiStr(if (enabled) R.string.steam_ui_account_downloads else R.string.gog_integration_disabled), style = MaterialTheme.typography.bodySmall)

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.bumptech.glide.Glide
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import org.json.JSONObject
 import java.io.File
 
@@ -54,7 +55,7 @@ import java.io.File
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .09f), MaterialTheme.colorScheme.background))).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.steam_ui_back)) }
-            Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(38.dp))
+            Icon(painterResource(LocalContext.current.hostDrawable("ic_steam", R.drawable.ic_steam)), null, Modifier.size(38.dp))
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("Steam", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(uiStr(R.string.steam_ui_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -218,7 +219,7 @@ import java.io.File
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val hash = profile.optString("avatarHash")
             if (hash.matches(Regex("[a-fA-F0-9]{40}")) && hash.any { it != '0' }) SteamArt("https://avatars.akamai.steamstatic.com/${hash}_medium.jpg", Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
-            else Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(36.dp))
+            else Icon(painterResource(LocalContext.current.hostDrawable("ic_steam", R.drawable.ic_steam)), null, Modifier.size(36.dp))
             Column(Modifier.weight(1f)) {
                 Text(profile.optString("playerName").ifBlank { uiStr(R.string.steam_ui_profile) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

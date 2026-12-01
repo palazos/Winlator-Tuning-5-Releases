@@ -52,7 +52,7 @@ internal object DownloadNotifications {
         // A separate notification survives removal of the service's progress notification.
         runCatching {
             val notification = Notification.Builder(context, channel)
-                .setSmallIcon(R.drawable.ic_download_complete)
+                .setSmallIcon(context.hostDrawable("ic_download_complete", R.drawable.ic_download_complete))
                 .setContentTitle(game)
                 .setContentText(context.getString(R.string.store_download_complete))
                 .setSubText("Ludashi · $store")

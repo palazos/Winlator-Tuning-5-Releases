@@ -20,10 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -61,7 +63,7 @@ class StoreSettingsActivityUi : StoresActivityHost {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     StoreSection {
                         Row(Modifier.fillMaxWidth().clickable(enabled = SteamSettings.enabled(this@create)) { startActivity(Intent(this@create, SteamActivity::class.java)) }.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(56.dp), tint = Color.White)
+                            Icon(painterResource(LocalContext.current.hostDrawable("ic_steam", R.drawable.ic_steam)), null, Modifier.size(56.dp), tint = Color.White)
                             Column(Modifier.weight(1f)) {
                                 Text("Steam", style = MaterialTheme.typography.titleLarge)
                                 Text(uiStr(R.string.steam_ui_account_downloads), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -4,6 +4,7 @@ import android.app.*
 import android.content.*
 import android.os.*
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.feature.stores.steam.ludashisteam.*
 import com.winlator.cmod.stores.api.StoresServiceHost
 import org.json.JSONObject
@@ -37,7 +38,7 @@ class SteamServiceHost : StoresServiceHost {
             val intent = if (message == null) Intent(context, SteamActivity::class.java)
                 else com.winlator.cmod.stores.DownloadNotifications.downloadsIntent(context, "Steam")
             val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            return Notification.Builder(context, "steam").setSmallIcon(R.drawable.ic_steam)
+            return Notification.Builder(context, "steam").setSmallIcon(context.hostDrawable("ic_steam", R.drawable.ic_steam))
                 .setContentTitle("Ludashi · Steam")
                 .setContentText(message ?: context.getString(R.string.ludashi_steam_session))
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build()

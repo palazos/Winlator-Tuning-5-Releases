@@ -200,7 +200,7 @@ object StoreSessions {
         if (!store.enabled(context)) return emptyList()
         val fallback = badges.computeIfAbsent(store) {
             android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
-                context.getDrawable(store.icon)?.apply { setBounds(0, 0, 64, 64); draw(android.graphics.Canvas(bitmap)) }
+                context.getDrawable(context.storeIcon(store))?.apply { setBounds(0, 0, 64, 64); draw(android.graphics.Canvas(bitmap)) }
             }
         }
         val prefs = context.getSharedPreferences("ludashi-store-games", 0)

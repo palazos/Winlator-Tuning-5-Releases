@@ -5,6 +5,7 @@ import android.content.Intent
 import com.winlator.cmod.XServerDisplayActivity
 import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.container.Shortcut
+import com.winlator.cmod.stores.hostDrawable
 import com.winlator.cmod.ui.library.LibraryItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -172,7 +173,7 @@ object GogLibrary {
     internal fun items(context: Context, snapshot: GogState, mainLibraryOnly: Boolean = false): List<LibraryItem> {
         if (!GogSettings.enabled(context)) return emptyList()
         if (icon == null) {
-            val drawable = context.getDrawable(com.winlator.cmod.R.drawable.ic_gog)
+            val drawable = context.getDrawable(context.hostDrawable("ic_gog", com.winlator.cmod.R.drawable.ic_gog))
             icon = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888).also {
                 drawable?.setBounds(0, 0, 64, 64); drawable?.draw(android.graphics.Canvas(it))
             }

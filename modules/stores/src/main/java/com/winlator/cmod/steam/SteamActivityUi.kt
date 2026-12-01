@@ -6,6 +6,7 @@ import com.winlator.cmod.stores.api.StoresActivityHost
 import com.winlator.cmod.ui.uiStr
 
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.hostDrawable
 
 import android.content.Intent
 import android.os.Bundle
@@ -62,7 +63,7 @@ class SteamActivityUi : StoresActivityHost {
                 Column(Modifier.fillMaxSize().imePadding()) {
                     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(if (androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.steam_ui_back)) }
-                        Icon(androidx.compose.ui.res.painterResource(com.winlator.cmod.R.drawable.ic_steam), null, Modifier.size(30.dp))
+                        Icon(androidx.compose.ui.res.painterResource(hostDrawable("ic_steam", com.winlator.cmod.R.drawable.ic_steam)), null, Modifier.size(30.dp))
                         Text("Steam", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
                     }
                     LoginForm(state)
@@ -85,7 +86,7 @@ class SteamActivityUi : StoresActivityHost {
             if (qr && state.ready && !SteamSession.signingIn) SteamSession.loginQr()
         }
         val introduction: @Composable () -> Unit = {
-            Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_steam), null,
+            Icon(androidx.compose.ui.res.painterResource(hostDrawable("ic_steam", R.drawable.ic_steam)), null,
                 Modifier.size(if (landscape) 48.dp else 64.dp), tint = Color.White)
             Text(uiStr(R.string.steam_ui_login_title), style = MaterialTheme.typography.headlineSmall)
             Text(uiStr(R.string.steam_ui_login_intro), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -157,7 +158,7 @@ class SteamActivityUi : StoresActivityHost {
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (qr) {
-                                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_steam), null,
+                                Icon(androidx.compose.ui.res.painterResource(hostDrawable("ic_steam", R.drawable.ic_steam)), null,
                                     Modifier.size(48.dp), tint = Color.White)
                                 Text(uiStr(R.string.steam_qr_scan), style = MaterialTheme.typography.titleLarge)
                                 Text(uiStr(R.string.steam_qr_help),

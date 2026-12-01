@@ -119,7 +119,7 @@ private fun priceLabel(price: String) = uiStr(when (price) { "price-free" -> R.s
 @Composable private fun ItchCatalogCard(game: StoreGame, modifier: Modifier = Modifier, open: () -> Unit) {
     OutlinedCard(onClick = open, modifier = modifier, shape = RoundedCornerShape(16.dp)) {
         AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
-            update = { Glide.with(it).load(game.image).error(R.drawable.ic_itch).into(it) },
+            update = { Glide.with(it).load(game.image).error(it.context.hostDrawable("ic_itch", R.drawable.ic_itch)).into(it) },
             onRelease = { Glide.with(it.context.applicationContext).clear(it) }, modifier = Modifier.fillMaxWidth().padding(6.dp).aspectRatio(460f / 260f).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(game.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
