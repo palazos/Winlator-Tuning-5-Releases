@@ -1,17 +1,24 @@
 package com.winlator.cmod.gyro
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.text.TextUtils
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
-import android.graphics.drawable.GradientDrawable
 
 internal class GyroProfileCard private constructor(
     context: Context,
@@ -24,95 +31,63 @@ internal class GyroProfileCard private constructor(
         fun onRecalibrate(rotation: Int, accept: (GyroNeutral) -> Unit)
     }
 
-    private var binding = false
-    private val targetSpinner: Spinner
-    private val modeSpinner: Spinner
-    private val xSource: Spinner
-    private val ySource: Spinner
-    private val xInvert: Switch
-    private val yInvert: Switch
-    private val xDeadzone: SeekBar
-    private val yDeadzone: SeekBar
-    private val xScale: SeekBar
-    private val yScale: SeekBar
-    private val xDeadzoneLabel: TextView
-    private val yDeadzoneLabel: TextView
-    private val xScaleLabel: TextView
-    private val yScaleLabel: TextView
-
+    private var binding = true
+    private val holdButton: Button
+    private val rateButton: Button
+    private val deadzoneLabel: TextView
+    private val scaleLabel: TextView
+    private val deadzoneBar: SeekBar
+    private val scaleBar: SeekBar
     init {
         orientation = VERTICAL
         val pad = dp(14)
         setPadding(pad, pad, pad, pad)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(attrColor(android.R.attr.colorBackground))
-            setStroke(dp(1), attrColor(android.R.attr.textColorSecondary))
-        }
+        background = rounded(themeColor("surface"), 16f, themeColor("outlineVariant"))
 
-        addView(title(context.gyroString("gyro_title")))
-        addView(switch(context.gyroString("gyro_enabled"), config.enabled) { enabled ->
+        val head = row()
+        head.addView(title(context.gyroString("gyro_title")), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(switch(context.gyroString("gyro_enabled"), config.enabled) { enabled ->
             config = config.copy(enabled = enabled)
             callbacks.onChanged(config)
         })
+        addView(head)
 
-        targetSpinner = spinner(listOf(
-            context.gyroString("gyro_target_left"),
-            context.gyroString("gyro_target_right"),
-            context.gyroString("gyro_target_mouse")
-        ))
-        modeSpinner = spinner(listOf(
-            context.gyroString("gyro_mode_hold"),
-            context.gyroString("gyro_mode_rate")
-        ))
-        addView(label(context.gyroString("gyro_target")))
-        addView(targetSpinner)
-        addView(label(context.gyroString("gyro_mode")))
-        addView(modeSpinner)
+        val modes = row()
+        modes.setPadding(0, dp(12), 0, 0)
+        holdButton = modeButton(context.gyroString("gyro_mode_hold"))
+        rateButton = modeButton(context.gyroString("gyro_mode_rate"))
+        modes.addView(holdButton, LayoutParams(0, dp(40), 1f))
+        modes.addView(gap(8))
+        modes.addView(rateButton, LayoutParams(0, dp(40), 1f))
+        addView(modes)
+        holdButton.setOnClickListener { setMode("hold") }
+        rateButton.setOnClickListener { setMode("rate") }
 
-        val sources = listOf("none", "roll", "pitch", "yaw")
-        val sourceLabels = listOf(
-            context.gyroString("gyro_source_none"),
-            context.gyroString("gyro_source_roll"),
-            context.gyroString("gyro_source_pitch"),
-            context.gyroString("gyro_source_yaw")
-        )
-        xSource = spinner(sourceLabels)
-        ySource = spinner(sourceLabels)
-        xInvert = switch(context.gyroString("gyro_invert"), config.x.invert) { invert ->
-            config = config.copy(x = config.x.copy(invert = invert))
-            callbacks.onChanged(config)
-        }
-        yInvert = switch(context.gyroString("gyro_invert"), config.y.invert) { invert ->
-            config = config.copy(y = config.y.copy(invert = invert))
-            callbacks.onChanged(config)
-        }
-        xDeadzoneLabel = label("")
-        yDeadzoneLabel = label("")
-        xScaleLabel = label("")
-        yScaleLabel = label("")
-        xDeadzone = seekBar()
-        yDeadzone = seekBar()
-        xScale = seekBar()
-        yScale = seekBar()
+        val devices = row()
+        devices.setPadding(0, dp(14), 0, 0)
+        devices.addView(deviceHeader("gyro_col_left", "Left", 0), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        devices.addView(gap(6))
+        devices.addView(deviceHeader("gyro_col_right", "Right", 1), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        devices.addView(gap(6))
+        devices.addView(deviceHeader("gyro_col_mouse", "Mouse", 2), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(devices)
+        addAxisBand("X", listOf("leftX", "rightX", "mouseX"))
+        addAxisBand("Y", listOf("leftY", "rightY", "mouseY"))
 
-        addView(label(context.gyroString("gyro_axis_x")))
-        addView(xSource)
-        addView(xInvert)
-        addView(xDeadzoneLabel)
-        addView(xDeadzone)
-        addView(xScaleLabel)
-        addView(xScale)
-        addView(label(context.gyroString("gyro_axis_y")))
-        addView(ySource)
-        addView(yInvert)
-        addView(yDeadzoneLabel)
-        addView(yDeadzone)
-        addView(yScaleLabel)
-        addView(yScale)
+        deadzoneLabel = label("")
+        scaleLabel = label("")
+        deadzoneBar = seekBar()
+        scaleBar = seekBar()
+        addView(deadzoneLabel)
+        addView(deadzoneBar)
+        addView(scaleLabel)
+        addView(scaleBar)
 
         val recalibrate = Button(context).apply {
             text = context.gyroString("gyro_recalibrate")
+            isAllCaps = false
+            setTextColor(themeColor("onSurface"))
+            background = rounded(themeColor("surfaceVariant"), 12f, themeColor("outlineVariant"))
             setOnClickListener {
                 callbacks.onRecalibrate(windowRotation(context)) { neutral ->
                     config = config.copy(neutral = neutral)
@@ -123,138 +98,198 @@ internal class GyroProfileCard private constructor(
             topMargin = dp(8)
         })
 
-        binding = true
-        select(targetSpinner, listOf("left", "right", "mouse"), config.target)
-        select(modeSpinner, listOf("hold", "rate"), config.mode)
-        select(xSource, sources, config.x.source)
-        select(ySource, sources, config.y.source)
-        bindAxis(xDeadzone, xScale, config.x)
-        bindAxis(yDeadzone, yScale, config.y)
-        refreshScaleLabels()
+        paintMode()
+        deadzoneBar.max = 50
+        deadzoneBar.progress = (config.deadzone * 100f).toInt().coerceIn(0, 50)
+        showScale()
         binding = false
 
-        targetSpinner.onItemSelectedListener = selected { index ->
-            config = config.copy(target = listOf("left", "right", "mouse")[index])
-            callbacks.onChanged(config)
-        }
-        modeSpinner.onItemSelectedListener = selected { index ->
-            config = config.copy(mode = if (index == 1) "rate" else "hold")
-            showScale(xScale, config.x)
-            showScale(yScale, config.y)
-            refreshScaleLabels()
-            callbacks.onChanged(config)
-        }
-        xSource.onItemSelectedListener = selected { index ->
-            config = config.copy(x = config.x.copy(source = sources[index]))
-            callbacks.onChanged(config)
-        }
-        ySource.onItemSelectedListener = selected { index ->
-            config = config.copy(y = config.y.copy(source = sources[index]))
-            callbacks.onChanged(config)
-        }
-        xDeadzone.setOnSeekBarChangeListener(deadzoneListener { value ->
-            config = config.copy(x = config.x.copy(deadzone = value))
-            xDeadzoneLabel.text = deadzoneText(value)
-        })
-        yDeadzone.setOnSeekBarChangeListener(deadzoneListener { value ->
-            config = config.copy(y = config.y.copy(deadzone = value))
-            yDeadzoneLabel.text = deadzoneText(value)
-        })
-        xScale.setOnSeekBarChangeListener(scaleListener { hold, rate ->
-            config = config.copy(x = config.x.copy(holdDegrees = hold, rateDegrees = rate))
-            refreshScaleLabels()
-        })
-        yScale.setOnSeekBarChangeListener(scaleListener { hold, rate ->
-            config = config.copy(y = config.y.copy(holdDegrees = hold, rateDegrees = rate))
-            refreshScaleLabels()
-        })
-    }
-
-    private fun bindAxis(deadzone: SeekBar, scale: SeekBar, axis: GyroAxis) {
-        deadzone.max = 50
-        deadzone.progress = (axis.deadzone * 100f).toInt().coerceIn(0, 50)
-        showScale(scale, axis)
-    }
-
-    private fun showScale(scale: SeekBar, axis: GyroAxis) {
-        if (config.mode == "rate") {
-            scale.max = 340
-            scale.progress = (axis.rateDegrees - 20f).toInt().coerceIn(0, 340)
-        } else {
-            scale.max = 85
-            scale.progress = (axis.holdDegrees - 5f).toInt().coerceIn(0, 85)
-        }
-    }
-
-    private fun refreshScaleLabels() {
-        xDeadzoneLabel.text = deadzoneText(config.x.deadzone)
-        yDeadzoneLabel.text = deadzoneText(config.y.deadzone)
-        xScaleLabel.text = scaleText(config.x)
-        yScaleLabel.text = scaleText(config.y)
-    }
-
-    private fun deadzoneText(fraction: Float): String {
-        val name = context.gyroString("gyro_deadzone")
-        return "$name ${(fraction * 100f).toInt()}%"
-    }
-
-    private fun scaleText(axis: GyroAxis): String {
-        return if (config.mode == "rate") {
-            "${context.gyroString("gyro_rate_scale")} ${axis.rateDegrees.toInt()}"
-        } else {
-            "${context.gyroString("gyro_hold_scale")} ${axis.holdDegrees.toInt()}"
-        }
-    }
-
-    private fun deadzoneListener(apply: (Float) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-            if (!fromUser || binding) return
-            apply(progress / 100f)
-        }
-
-        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-
-        override fun onStopTrackingTouch(seekBar: SeekBar?) {
-            if (binding) return
-            callbacks.onChanged(config)
-        }
-    }
-
-    private fun scaleListener(apply: (Float, Float) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-            if (!fromUser || binding || seekBar == null) return
-            val hold = if (config.mode == "rate") {
-                if (seekBar === xScale) config.x.holdDegrees else config.y.holdDegrees
-            } else {
-                progress + 5f
+        deadzoneBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || binding) return
+                config = config.copy(deadzone = progress / 100f)
+                refreshLabels()
             }
-            val rate = if (config.mode == "rate") progress + 20f else {
-                if (seekBar === xScale) config.x.rateDegrees else config.y.rateDegrees
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (!binding) callbacks.onChanged(config)
             }
-            apply(hold, rate)
+        })
+        scaleBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || binding) return
+                config = if (config.rate) {
+                    config.copy(rateDegrees = progress + 20f)
+                } else {
+                    config.copy(holdDegrees = progress + 5f)
+                }
+                refreshLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (!binding) callbacks.onChanged(config)
+            }
+        })
+        refreshLabels()
+    }
+
+    private fun deviceHeader(titleName: String, fallback: String, kind: Int): LinearLayout {
+        val column = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
+        column.addView(DeviceIcon(context, kind, themeColor("onSurface")), LayoutParams(dp(36), dp(36)))
+        column.addView(TextView(context).apply {
+            val resolved = context.gyroString(titleName)
+            text = if (resolved == titleName) fallback else resolved
+            setTextColor(themeColor("onSurfaceVariant"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            gravity = Gravity.CENTER_HORIZONTAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        })
+        return column
+    }
 
-        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+    /** One picker row for all three devices, then one Invert row, so the next axis stays level. */
+    private fun addAxisBand(axisName: String, ids: List<String>) {
+        val pickers = row()
+        pickers.setPadding(0, dp(8), 0, 0)
+        val inverts = row()
+        val boxes = ArrayList<CheckBox>(ids.size)
+        ids.forEachIndexed { index, id ->
+            if (index > 0) {
+                pickers.addView(gap(6))
+                inverts.addView(gap(6))
+            }
+            pickers.addView(axisPicker(axisName, id) { refreshInvertBand(ids, boxes, inverts) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            val box = invertBox(id)
+            boxes.add(box)
+            inverts.addView(box, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        }
+        addView(pickers)
+        addView(inverts, MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(12)
+            bottomMargin = dp(12)
+        })
+        refreshInvertBand(ids, boxes, inverts)
+    }
 
-        override fun onStopTrackingTouch(seekBar: SeekBar?) {
-            if (binding) return
-            callbacks.onChanged(config)
+    private fun refreshInvertBand(ids: List<String>, boxes: List<CheckBox>, band: View) {
+        var any = false
+        ids.forEachIndexed { index, id ->
+            val active = config.axis(id).source != "none"
+            boxes[index].visibility = if (active) VISIBLE else INVISIBLE
+            if (active) any = true
+        }
+        band.visibility = if (any) VISIBLE else GONE
+    }
+
+    private fun axisPicker(axisName: String, id: String, onSource: () -> Unit): LinearLayout {
+        val spinner = spinner()
+        select(spinner, config.axis(id).source)
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, itemId: Long) {
+                if (binding) return
+                config = config.withAxis(id, config.axis(id).copy(source = SOURCES[position]))
+                onSource()
+                callbacks.onChanged(config)
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+        val line = row()
+        line.addView(TextView(context).apply {
+            text = axisName
+            setTextColor(themeColor("onSurfaceVariant"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        })
+        line.addView(spinner, LayoutParams(0, dp(28), 1f))
+        return line
+    }
+
+    private fun invertBox(id: String): CheckBox {
+        return CheckBox(context).apply {
+            text = context.gyroString("gyro_invert")
+            setTextColor(themeColor("onSurface"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            isChecked = config.axis(id).invert
+            minimumWidth = 0
+            minimumHeight = 0
+            minWidth = 0
+            minHeight = 0
+            setPadding(0, 0, 0, 0)
+            setOnCheckedChangeListener { _, checked ->
+                if (binding) return@setOnCheckedChangeListener
+                config = config.withAxis(id, config.axis(id).copy(invert = checked))
+                callbacks.onChanged(config)
+            }
         }
     }
 
-    private fun selected(onIndex: (Int) -> Unit) = object : android.widget.AdapterView.OnItemSelectedListener {
-        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-            if (binding) return
-            onIndex(position)
-        }
+    private fun setMode(mode: String) {
+        if (binding || config.mode == mode) return
+        config = config.copy(mode = mode)
+        paintMode()
+        showScale()
+        callbacks.onChanged(config)
+    }
 
-        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+    private fun paintMode() {
+        styleMode(holdButton, !config.rate)
+        styleMode(rateButton, config.rate)
+    }
+
+    private fun styleMode(button: Button, selected: Boolean) {
+        button.background = rounded(
+            themeColor("surfaceVariant"),
+            12f,
+            themeColor(if (selected) "onSurface" else "outlineVariant")
+        )
+    }
+
+    private fun showScale() {
+        if (config.rate) {
+            scaleBar.max = 340
+            scaleBar.progress = (config.rateDegrees - 20f).toInt().coerceIn(0, 340)
+        } else {
+            scaleBar.max = 85
+            scaleBar.progress = (config.holdDegrees - 5f).toInt().coerceIn(0, 85)
+        }
+        refreshLabels()
+    }
+
+    private fun refreshLabels() {
+        deadzoneLabel.text = "${context.gyroString("gyro_deadzone")} ${(config.deadzone * 100f).toInt()}%"
+        scaleLabel.text = if (config.rate) {
+            "${context.gyroString("gyro_rate_scale")} ${config.rateDegrees.toInt()}"
+        } else {
+            "${context.gyroString("gyro_hold_scale")} ${config.holdDegrees.toInt()}"
+        }
+    }
+
+    private fun row(): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+    }
+
+    private fun gap(dp: Int): View {
+        return View(context).apply {
+            layoutParams = LayoutParams(dp(dp), 1)
+        }
     }
 
     private fun title(text: String): TextView {
         return TextView(context).apply {
             this.text = text
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
+            setTextColor(themeColor("onSurface"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         }
     }
@@ -262,7 +297,7 @@ internal class GyroProfileCard private constructor(
     private fun label(text: String): TextView {
         return TextView(context).apply {
             this.text = text
-            setTextColor(attrColor(android.R.attr.textColorSecondary))
+            setTextColor(themeColor("onSurfaceVariant"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             val params = MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             params.topMargin = dp(10)
@@ -274,27 +309,59 @@ internal class GyroProfileCard private constructor(
         return Switch(context).apply {
             this.text = text
             isChecked = checked
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
+            setTextColor(themeColor("onSurface"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setOnCheckedChangeListener { _, value ->
                 if (!binding) onChecked(value)
             }
         }
     }
 
-    private fun spinner(labels: List<String>): Spinner {
+    private fun modeButton(text: String): Button {
+        return Button(context).apply {
+            this.text = text
+            isAllCaps = false
+            setTextColor(themeColor("onSurface"))
+        }
+    }
+
+    private fun spinner(): Spinner {
+        val labels = listOf(
+            context.gyroString("gyro_source_none"),
+            context.gyroString("gyro_source_roll"),
+            context.gyroString("gyro_source_pitch"),
+            context.gyroString("gyro_source_yaw")
+        )
         return Spinner(context).apply {
+            background = rounded(themeColor("surfaceVariant"), 8f, themeColor("outlineVariant"))
+            setPopupBackgroundDrawable(rounded(themeColor("surface"), 12f, themeColor("outlineVariant")))
+            minimumWidth = 0
+            minimumHeight = dp(28)
+            setPadding(0, 0, 0, 0)
             adapter = object : ArrayAdapter<String>(context, android.R.layout.simple_spinner_item, labels) {
                 override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
-                    return colorize(super.getView(position, convertView, parent))
+                    return compact(convertView, position, false)
                 }
 
                 override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
-                    return colorize(super.getDropDownView(position, convertView, parent))
+                    return compact(convertView, position, true)
                 }
 
-                private fun colorize(view: View): View {
-                    (view as? TextView)?.setTextColor(attrColor(android.R.attr.textColorPrimary))
-                    return view
+                private fun compact(convertView: View?, position: Int, dropdown: Boolean): TextView {
+                    val text = (convertView as? TextView) ?: TextView(context)
+                    text.text = getItem(position)
+                    text.setTextColor(themeColor("onSurface"))
+                    text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    text.maxLines = 1
+                    text.ellipsize = TextUtils.TruncateAt.END
+                    text.gravity = Gravity.CENTER_VERTICAL
+                    text.setPadding(dp(6), 0, dp(14), 0)
+                    if (dropdown) text.setBackgroundColor(themeColor("surface"))
+                    text.layoutParams = android.widget.AbsListView.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        dp(if (dropdown) 36 else 28)
+                    )
+                    return text
                 }
             }
         }
@@ -303,15 +370,36 @@ internal class GyroProfileCard private constructor(
     private fun seekBar(): SeekBar {
         return SeekBar(context).apply {
             max = 50
+            progressTintList = ColorStateList.valueOf(themeColor("primary"))
+            progressBackgroundTintList = ColorStateList.valueOf(themeColor("surfaceVariant"))
         }
     }
 
-    private fun select(spinner: Spinner, values: List<String>, value: String) {
-        val index = values.indexOf(value).coerceAtLeast(0)
+    private fun select(spinner: Spinner, source: String) {
+        val index = SOURCES.indexOf(source).coerceAtLeast(0)
         spinner.setSelection(index)
     }
 
+    private fun rounded(color: Int, radiusDp: Float, stroke: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            cornerRadius = dp(radiusDp)
+            setColor(color)
+            setStroke(dp(1), stroke)
+        }
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private fun themeColor(name: String): Int {
+        return try {
+            val theme = Class.forName("com.winlator.cmod.ui.theme.WinlatorLegacyTheme")
+            theme.getMethod(name, Context::class.java).invoke(null, context) as Int
+        } catch (_: Exception) {
+            attrColor(android.R.attr.colorBackground)
+        }
+    }
 
     private fun attrColor(attr: Int): Int {
         val typed = TypedValue()
@@ -323,6 +411,8 @@ internal class GyroProfileCard private constructor(
     }
 
     companion object {
+        private val SOURCES = listOf("none", "roll", "pitch", "yaw")
+
         fun create(context: Context, config: GyroConfig, callbacks: Callbacks): GyroProfileCard {
             return GyroProfileCard(context, config, callbacks)
         }
@@ -332,6 +422,38 @@ internal class GyroProfileCard private constructor(
             @Suppress("DEPRECATION")
             return window.defaultDisplay?.rotation ?: android.view.Surface.ROTATION_0
         }
+    }
+}
+
+private class DeviceIcon(context: Context, private val kind: Int, color: Int) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val size = (36 * resources.displayMetrics.density).toInt()
+        setMeasuredDimension(size, size)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = width * 0.34f
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = width * 0.06f
+        if (kind == 2) {
+            val left = width * 0.32f
+            val top = height * 0.16f
+            canvas.drawRoundRect(left, top, width - left, height * 0.84f, radius, radius, paint)
+            canvas.drawLine(cx, top, cx, height * 0.42f, paint)
+            return
+        }
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textSize = radius * 1.15f
+        val letter = if (kind == 0) "L" else "R"
+        val metrics = paint.fontMetrics
+        canvas.drawText(letter, cx, cy - (metrics.ascent + metrics.descent) / 2f, paint)
     }
 }
 

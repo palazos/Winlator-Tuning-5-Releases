@@ -47,7 +47,7 @@ internal class GyroRuntime(context: android.content.Context) {
         if (config.enabled) {
             if (!previous.enabled) sensors.setNeutral(config.neutral)
             sensors.ensureStarted(listener) { session.displayRotation() }
-            if (config.target == "mouse" && previous.target != "mouse") session.clearStick()
+            if (previous.drivesStick() && !config.drivesStick()) session.clearStick()
         } else if (previous.enabled) {
             epoch++
             sensors.stop()
@@ -114,17 +114,18 @@ internal class GyroRuntime(context: android.content.Context) {
         val current = config
         val session = host ?: return
         if (!current.enabled || current.rate != rate) return
-        val x = GyroMath.axisOutput(sample, current.x, rate)
-        val y = GyroMath.axisOutput(sample, current.y, rate)
-        if (current.target == "mouse") {
-            val step = GyroMath.mouseStep(x, y, dtSec, remX, remY)
+        val scale = if (rate) current.rateDegrees else current.holdDegrees
+        fun output(axis: GyroAxis): Float {
+            return GyroMath.axisOutput(sample, axis.source, axis.invert, scale, current.deadzone)
+        }
+        if (current.drivesStick()) {
+            session.onStick(output(current.leftX), output(current.leftY), output(current.rightX), output(current.rightY))
+        }
+        if (current.drivesMouse()) {
+            val step = GyroMath.mouseStep(output(current.mouseX), output(current.mouseY), dtSec, remX, remY)
             remX = step.remX
             remY = step.remY
             if (step.dx != 0 || step.dy != 0) session.onMouse(step.dx, step.dy)
-        } else if (current.target == "right") {
-            session.onStick(0f, 0f, x, y)
-        } else {
-            session.onStick(x, y, 0f, 0f)
         }
     }
 
@@ -136,7 +137,7 @@ internal class GyroRuntime(context: android.content.Context) {
         if (session != null && profileId > 0 && config.enabled) {
             sensors.setNeutral(config.neutral)
             sensors.ensureStarted(listener) { session.displayRotation() }
-            if (config.target == "mouse") session.clearStick()
+            if (!config.drivesStick()) session.clearStick()
         } else {
             epoch++
             sensors.stop()

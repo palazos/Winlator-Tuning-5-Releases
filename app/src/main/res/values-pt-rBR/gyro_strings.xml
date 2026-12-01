@@ -6,6 +6,9 @@
     <string name="gyro_target_left">Analógico esquerdo</string>
     <string name="gyro_target_right">Analógico direito</string>
     <string name="gyro_target_mouse">Simulação do mouse</string>
+    <string name="gyro_col_left">Esquerdo</string>
+    <string name="gyro_col_right">Direito</string>
+    <string name="gyro_col_mouse">Mouse</string>
     <string name="gyro_mode">Modo</string>
     <string name="gyro_mode_hold">Inclinação</string>
     <string name="gyro_mode_rate">Giro</string>

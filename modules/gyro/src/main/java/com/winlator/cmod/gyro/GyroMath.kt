@@ -18,21 +18,26 @@ internal object GyroMath {
     }
 
     /** [sample] is yaw, pitch, roll in degrees (Hold) or degrees per second (Rate). */
-    fun axisOutput(sample: FloatArray, axis: GyroAxis, rate: Boolean): Float {
-        val raw = when (axis.source) {
+    fun axisOutput(
+        sample: FloatArray,
+        source: String,
+        invert: Boolean,
+        scale: Float,
+        deadzone: Float
+    ): Float {
+        val raw = when (source) {
             "yaw" -> sample[0]
             "pitch" -> sample[1]
             "roll" -> sample[2]
             else -> return 0f
         }
-        val scale = if (rate) axis.rateDegrees else axis.holdDegrees
         if (scale <= 0.01f) return 0f
         var value = (raw / scale).coerceIn(-1f, 1f)
-        if (axis.invert) value = -value
-        val deadzone = axis.deadzone.coerceIn(0f, 0.9f)
+        if (invert) value = -value
+        val zone = deadzone.coerceIn(0f, 0.9f)
         val magnitude = abs(value)
-        if (magnitude <= deadzone) return 0f
-        val shaped = ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+        if (magnitude <= zone) return 0f
+        val shaped = ((magnitude - zone) / (1f - zone)).coerceIn(0f, 1f)
         return if (value < 0f) -shaped else shaped
     }
 
