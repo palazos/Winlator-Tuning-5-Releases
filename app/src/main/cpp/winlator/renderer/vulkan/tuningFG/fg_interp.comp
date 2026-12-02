@@ -117,10 +117,8 @@ float pixelChange(ivec2 p) {
     return max(d.r, max(d.g, d.b));
 }
 
-// Pixels identical in both frames while the area around them moves as a whole
-// are overlays (HUD, crosshair, subtitles): warping them along the background
-// vector drags them. An isolated vector over a static area is a small moving
-// object instead, and still gets warped so it does not vanish between frames.
+// Overlays (HUD, crosshair, subtitles) are identical in both frames; warping
+// them along the background vector drags them.
 const float kOverlayChange = 3.0 / 255.0;
 const float kEdge = 0.05;
 const float kBorderVec = 10.0;  // field pixels from the border that borrow the inner vector
@@ -136,17 +134,51 @@ float localContrast(ivec2 gid, vec3 c0) {
     return max(d.r, max(d.g, d.b));
 }
 
-bool isOverlay(ivec2 gid, vec2 fpos, vec2 v) {
-    if (pixelChange(gid + ivec2( 1, 0)) > kOverlayChange ||
-        pixelChange(gid + ivec2(-1, 0)) > kOverlayChange ||
-        pixelChange(gid + ivec2( 0, 1)) > kOverlayChange ||
-        pixelChange(gid + ivec2( 0,-1)) > kOverlayChange) return false;
-    const float r = 6.0;
-    float tol = 0.5 * length(v) + 1.0;
-    vec2 o[4] = vec2[](vec2(r, 0.0), vec2(-r, 0.0), vec2(0.0, r), vec2(0.0, -r));
-    for (int i = 0; i < 4; ++i)
-        if (length(fetchVec(fpos + o[i]).rg - v) > tol) return false;
-    return true;
+const float kStaticEdge = 0.08;
+
+float maxc(vec3 v) { return max(v.r, max(v.g, v.b)); }
+
+// A static edge has the same step across it in both frames and is still at
+// this pixel. A moving edge leaves one of the two frames flat here, so it
+// does not count even where a single pixel matches.
+bool staticEdgeAt(vec2 q, vec2 dir) {
+    ivec2 hi = ivec2(pc.outSize) - 1;
+    ivec2 p = clamp(ivec2(floor(q)), ivec2(0), hi);
+    vec3 p0 = texelFetch(prevTex, p, 0).rgb;
+    vec3 c0 = texelFetch(curTex, p, 0).rgb;
+    if (maxc(abs(p0 - c0)) > kOverlayChange) return false;
+    ivec2 a = clamp(ivec2(floor(q + 1.5 * dir)), ivec2(0), hi);
+    ivec2 b = clamp(ivec2(floor(q - 1.5 * dir)), ivec2(0), hi);
+    vec3 pa = texelFetch(prevTex, a, 0).rgb, ca = texelFetch(curTex, a, 0).rgb;
+    vec3 pb = texelFetch(prevTex, b, 0).rgb, cb = texelFetch(curTex, b, 0).rgb;
+    bool edge = (maxc(abs(pa - ca)) <= kOverlayChange || maxc(abs(pb - cb)) <= kOverlayChange) &&
+                maxc(abs(pa - pb)) > kStaticEdge && maxc(abs(ca - cb)) > kStaticEdge;
+    // A thin static stroke (crosshair, text) over a moving background.
+    bool stroke = maxc(abs(p0 - pa)) > kStaticEdge && maxc(abs(p0 - pb)) > kStaticEdge &&
+                  maxc(abs(c0 - ca)) > kStaticEdge && maxc(abs(c0 - cb)) > kStaticEdge;
+    return edge || stroke;
+}
+
+// An unchanged pixel is only an overlay when its warp would pull content across
+// a static edge. Flat pixels inside moving content, and edges running along the
+// motion, also match in both frames; holding them while their neighbours moved
+// is what cut moving lines.
+bool staticEdgeOnPath(ivec2 gid, vec2 v) {
+    vec2 vpx = v * pc.outSize / pc.fieldSize;
+    float len = length(vpx);
+    vec2 x = vec2(gid) + 0.5;
+    if (len < 0.5) return staticEdgeAt(x, vec2(1.0, 0.0)) || staticEdgeAt(x, vec2(0.0, 1.0));
+    vec2 dir = vpx / len;
+    if (staticEdgeAt(x, dir)) return true;
+    float back = pc.t * len;
+    float fwd = (1.0 - pc.t) * len;
+    int nb = int(clamp(ceil(back / 1.5), 0.0, 10.0));
+    int nf = int(clamp(ceil(fwd / 1.5), 0.0, 10.0));
+    for (int i = 1; i <= nb; ++i)
+        if (staticEdgeAt(x - dir * (back * float(i) / float(nb)), dir)) return true;
+    for (int i = 1; i <= nf; ++i)
+        if (staticEdgeAt(x + dir * (fwd * float(i) / float(nf)), dir)) return true;
+    return false;
 }
 
 void main() {
@@ -181,11 +213,8 @@ void main() {
         // smooth field there; a second full search would not fit in a vsync.
         if (pc.mode < 2) f = fetchVecSmooth(vpos);
     }
-    vec4 mark = fetchVec(fpos);
-    // Alpha 0 was marked at estimation time for a large static overlay. The
-    // full-resolution test stays for thin HUD the coarse mark misses.
     if (dot(f.rg, f.rg) < pc.staticTh * pc.staticTh ||
-        (unchanged && (mark.a < 0.5 || isOverlay(gid, fpos, f.rg)))) {
+        (unchanged && staticEdgeOnPath(gid, f.rg))) {
         imageStore(outImg, gid, vec4(hold, 1.0));
         return;
     }
@@ -201,6 +230,17 @@ void main() {
     if (!pIn && !cIn) {
         imageStore(outImg, gid, vec4(hold, 1.0));
         return;
+    }
+    // With one warp there is no second sample to reject a static overlay
+    // (subtitles near the bottom during a pan): copying it from its source
+    // drew the text again, shifted. The pixel keeps the nearer real frame.
+    if (!pIn || !cIn) {
+        vec2 srcUv = pIn ? pUv : cUv;
+        vec2 dir = normalize(f.rg * pc.outSize / pc.fieldSize);
+        if (staticEdgeAt(srcUv * pc.outSize, dir)) {
+            imageStore(outImg, gid, vec4(hold, 1.0));
+            return;
+        }
     }
     if (!pIn) {
         imageStore(outImg, gid, vec4(sampleMotion(curTex, cUv, sharp), 1.0));

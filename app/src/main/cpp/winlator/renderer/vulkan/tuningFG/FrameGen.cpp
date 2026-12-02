@@ -1392,7 +1392,9 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         sel.zeroBias = 0.008f;
         sel.coherentTh = kCoherentTh[q];
         sel.phase = phase;
-        sel.mode = q == 0 ? 0 : 1;
+        // Low needs the per-pixel pick too: its 8x8 blocks are wider than a small
+        // sprite or a name tag, which then kept a zero vector and split.
+        sel.mode = 1;
         sel.allocSize[0] = (float)alw[0];
         sel.allocSize[1] = (float)alh[0];
         sel.blockSize[0] = (int32_t)std::max(1u, bw[0]);

@@ -28,6 +28,7 @@ layout(push_constant) uniform PC {
 
 const float kBlock = 8.0;
 const float kOverlay = 3.0 / 255.0;
+const float kStillBlock = 0.5;  // block vector, in level pixels, that counts as still
 
 vec2 toUv(vec2 pixel) {
     vec2 rect = vec2(pc.lvlSize);
@@ -91,12 +92,18 @@ void main() {
     }
 
     vec2 spread = max(max(v00, v10), max(v01, v11)) - min(min(v00, v10), min(v01, v11));
+    // Zero is only a candidate next to a block that is itself still. Inside an
+    // area that moves as a whole, a repeating pattern (slats, bricks) matches
+    // in place by chance; that pixel then stayed put while its neighbours moved
+    // and the line broke there.
+    float slowest = min(min(dot(v00, v00), dot(v10, v10)), min(dot(v01, v01), dot(v11, v11)));
+    bool zeroOk = slowest < kStillBlock * kStillBlock;
     vec2 bestV = smoothV;
     float bestCost = 0.0;
     if (pc.coherentTh > 0.0 && all(lessThan(spread, vec2(pc.coherentTh)))) {
         bestV = smoothV;
         bestCost = pixelCost(pos, bestV);
-        if (dot(bestV, bestV) > pc.coherentTh * pc.coherentTh) {
+        if (zeroOk && dot(bestV, bestV) > pc.coherentTh * pc.coherentTh) {
             float cz = pixelCost(pos, vec2(0.0));
             if (cz + pc.lambda * length(bestV) + pc.zeroBias < bestCost) {
                 bestV = vec2(0.0);
@@ -108,6 +115,7 @@ void main() {
         float bestScore = bestCost;
         vec2 cands[5] = vec2[5](v00, v10, v01, v11, vec2(0.0));
         for (int i = 0; i < 5; ++i) {
+            if (i == 4 && !zeroOk) break;
             vec2 v = cands[i];
             float c = pixelCost(pos, v);
             float s = c + pc.lambda * length(v - smoothV) + (i == 4 ? pc.zeroBias : 0.0);
