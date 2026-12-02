@@ -1,9 +1,9 @@
 {
   "moduleId": "fg-tuning",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "minProductVersion": 23,
   "displayName": "Tuning Frame Generation",
-  "description": "Tuning's frame generation, configured from the in-game sidebar. Fixed inserts frames at a steady multiplier. Dynamic only fills the refreshes the game leaves empty, up to the screen refresh, and still shows every real frame; you can cap its target rate. Quality is chosen in the same sidebar. Pick this engine, LSFG, or WFG for a game.",
+  "description": "Tuning's frame generation, configured from the in-game sidebar. Fixed inserts frames at a steady multiplier. Dynamic follows the screen refresh, or a lower rate of 30, 60, 90, 120, 144 or 165 when the screen is faster. A lower rate caps the game there and only adds frames up to it. Quality is chosen in the same sidebar. Pick this engine, LSFG, or WFG for a game.",
   "engineSlot": "frameGen",
   "requires": [],
   "conflicts": ["fg-lsfg", "fg-wfg"],

@@ -79,6 +79,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private int     tuningFrameGenMode = 0;
     private int     tuningFrameGenQuality = 1;
     private int     tuningFrameGenMultiplier = 2;
+    private int     tuningFrameGenTarget = 0;
     private volatile boolean pendingFrameGenEnabled = false;
     private volatile boolean effectiveFrameGenEnabled = false;
     private volatile Runnable frameGenerationStateListener = null;
@@ -732,8 +733,15 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     }
 
     private void updateFrameGenSourceCap() {
-        frameGenSourceCap = tuningFrameGen && tuningFrameGenMode == 0
-            ? Math.round(displayRefreshRate() / tuningFrameGenMultiplier) : 0;
+        if (tuningFrameGen && tuningFrameGenMode == 0) {
+            frameGenSourceCap = Math.round(displayRefreshRate() / tuningFrameGenMultiplier);
+        } else if (tuningFrameGen && tuningFrameGenMode == 1
+                && tuningFrameGenTarget > 1
+                && tuningFrameGenTarget < displayRefreshRate() - 0.5f) {
+            frameGenSourceCap = tuningFrameGenTarget;
+        } else {
+            frameGenSourceCap = 0;
+        }
     }
 
     private void setVsyncTracking(boolean on) {
@@ -765,7 +773,9 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
 
     @Override
     public void setFrameGenTarget(int fps) {
-        nativeSetFrameGenTarget(Math.max(0, fps));
+        tuningFrameGenTarget = Math.max(0, fps);
+        nativeSetFrameGenTarget(tuningFrameGenTarget);
+        updateFrameGenSourceCap();
     }
 
     /**

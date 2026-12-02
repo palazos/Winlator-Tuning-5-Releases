@@ -40,6 +40,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     private int tuningFrameGenMode = 0;
     private int tuningFrameGenQuality = 1;
     private int tuningFrameGenMultiplier = 2;
+    private int tuningFrameGenTarget = 0;
     private volatile int frameGenSourceCap = 0;
     private boolean vsyncTracking = false;
     private final android.view.Choreographer.FrameCallback vsyncCallback = new android.view.Choreographer.FrameCallback() {
@@ -486,7 +487,9 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
         applyTuningFrameGen();
     }
     @Override public void setFrameGenTarget(int fps) {
-        nativeSetTuningFrameGenTarget(Math.max(0, fps));
+        tuningFrameGenTarget = Math.max(0, fps);
+        nativeSetTuningFrameGenTarget(tuningFrameGenTarget);
+        updateFrameGenSourceCap();
     }
     @Override public synchronized float[] getFrameGenStats() {
         if (handle == 0 || destroyed) return new float[7];
@@ -502,8 +505,15 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
                     tuningFrameGenQuality, tuningFrameGenMultiplier, displayRefreshRate());
     }
     private void updateFrameGenSourceCap() {
-        frameGenSourceCap = tuningFrameGen && tuningFrameGenMode == 0
-                ? Math.round(displayRefreshRate() / tuningFrameGenMultiplier) : 0;
+        if (tuningFrameGen && tuningFrameGenMode == 0) {
+            frameGenSourceCap = Math.round(displayRefreshRate() / tuningFrameGenMultiplier);
+        } else if (tuningFrameGen && tuningFrameGenMode == 1
+                && tuningFrameGenTarget > 1
+                && tuningFrameGenTarget < displayRefreshRate() - 0.5f) {
+            frameGenSourceCap = tuningFrameGenTarget;
+        } else {
+            frameGenSourceCap = 0;
+        }
     }
     private float displayRefreshRate() {
         android.view.Display display = getDisplay();

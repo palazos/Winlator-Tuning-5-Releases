@@ -2943,19 +2943,51 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
-    /** Panel refresh and its integer divisors down to 30 fps, highest first. */
+    private static final int[] FRAME_GEN_TARGET_CHOICES = {165, 144, 120, 90, 60, 30};
+
+    /** VSYNC (0) first, then common rates strictly below the active panel. */
     private int[] frameGenTargets() {
         float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
         if (!(hz > 1f)) hz = 60f;
         java.util.ArrayList<Integer> list = new java.util.ArrayList<>();
-        for (int k = 1; k <= 4; k++) {
-            int fps = Math.round(hz / k);
-            if (k > 1 && fps < 30) break;
-            if (list.isEmpty() || list.get(list.size() - 1) != fps) list.add(fps);
-        }
+        list.add(0);
+        for (int fps : FRAME_GEN_TARGET_CHOICES)
+            if (fps < hz - 0.5f) list.add(fps);
         int[] out = new int[list.size()];
         for (int i = 0; i < out.length; i++) out[i] = list.get(i);
         return out;
+    }
+
+    private ArrayAdapter<String> frameGenTargetAdapter(int[] targets) {
+        String[] labels = new String[targets.length];
+        for (int i = 0; i < targets.length; i++)
+            labels[i] = targets[i] == 0 ? "VSYNC" : targets[i] + " FPS";
+        return new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
+            private void style(TextView view, int position, boolean drop) {
+                view.setTextColor(Color.parseColor("#EEF7FF"));
+                view.setTextSize(14);
+                view.setSingleLine(true);
+                view.setCompoundDrawablePadding((int) (6 * getResources().getDisplayMetrics().density));
+                view.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        targets[position] == 0 ? R.drawable.fg_ic_vsync : 0, 0, 0, 0);
+                if (drop) view.setBackgroundColor(Color.parseColor("#0E2231"));
+            }
+
+            @NonNull
+            @Override
+            public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+                TextView view = (TextView) super.getView(position, convertView, parent);
+                style(view, position, false);
+                return view;
+            }
+
+            @Override
+            public View getDropDownView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+                TextView view = (TextView) super.getDropDownView(position, convertView, parent);
+                style(view, position, true);
+                return view;
+            }
+        };
     }
 
     private void setupSidebarFrameGen(final VulkanRendererControls vkRenderer) {
@@ -2990,14 +3022,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             spinners[i].setAdapter(a);
         }
 
-        // Dynamic target: the panel refresh and its integer divisors. The panel
-        // mode is left alone; lower targets hold each image for whole refreshes.
+        // Dynamic target. 0 is VSYNC (the panel, game uncapped). A number caps
+        // the game there and generates only while the game is below it.
         final int[] targets = frameGenTargets();
         if (spTarget != null) {
             spTarget.setSaveEnabled(false);
-            String[] targetLabels = new String[targets.length];
-            for (int i = 0; i < targets.length; i++) targetLabels[i] = targets[i] + " FPS";
-            ArrayAdapter<String> a = createSidebarSpinnerAdapter(targetLabels);
+            ArrayAdapter<String> a = frameGenTargetAdapter(targets);
             a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spTarget.setAdapter(a);
             int saved = 0;
@@ -3005,9 +3035,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 saved = Integer.parseInt(frameGenGet("graphicsFrameGenTarget", "0"));
             } catch (NumberFormatException ignored) {
             }
-            // A saved target the panel no longer offers takes the next lower one.
+            // A saved rate this panel does not offer takes the next lower one.
             int sel = 0;
-            for (int i = 0; saved > 0 && i < targets.length; i++)
+            for (int i = 1; saved > 0 && i < targets.length; i++)
                 if (targets[i] <= saved) { sel = i; break; }
             spTarget.setSelection(sel, false);
         }

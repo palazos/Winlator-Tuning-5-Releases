@@ -35,8 +35,6 @@ constexpr int      kGenImages   = 10;
 constexpr int      kMaxQueue    = 6;
 // Extra presents one X++ Draw can have in flight, each with its own fence.
 constexpr int      kSide        = kMaxQueue - 1;
-// Dynamic target: output refresh is the panel's divided by at most this.
-constexpr int      kMaxDivider  = 4;
 constexpr uint32_t kMinLevelDim = 24;  // coarsest pyramid level is at least this large
 constexpr uint32_t kBlock       = 8;   // motion block size in pixels of each level
 constexpr uint32_t kStamps      = 5;   // start, pyramid, motion, select, end
@@ -364,6 +362,12 @@ struct FrameGenState {
     Clock::time_point dynTail{};
     bool   haveDynTail = false;
     int    dynDiv = 1;  // output vsync every dynDiv panel refreshes
+    // Numeric target only. Carries the vsync overshoot so the average rate
+    // meets the target when it does not divide the panel.
+    double outCarry = 0;
+    Clock::time_point outOrigin{};
+    bool   haveOutOrigin = false;
+    float  appliedTargetFps = 0;
     double holdMs = 0.0;
     // Phase lock: each real frame's content time relative to the output grid
     // (dynV), in ms within one output period.
@@ -478,14 +482,24 @@ struct FrameGenState {
     void updateContentClock(Clock::time_point arrival);
     double lateQuantile(Clock::time_point now) const;
     double vsyncPeriodMs() const { return 1000.0 / std::max(10.0f, targetHz.load()); }
-    // The target never goes above the panel refresh; a panel change re-derives it.
-    int outDivider() const {
+    // 0 is VSYNC: the panel itself. A number at or above the panel is the same.
+    float targetFps() const {
         const float hz = std::max(10.0f, targetHz.load());
         const float fps = gDynTargetHz.load(std::memory_order_relaxed);
-        if (!(fps > 1.f) || fps >= hz) return 1;
-        return std::clamp((int)std::floor(hz / fps + 0.01f), 1, kMaxDivider);
+        if (!(fps > 1.f) || fps >= hz - 0.5f) return 0.f;
+        return fps;
     }
-    double outPeriodMs() const { return dynDiv * vsyncPeriodMs(); }
+    int outDivider() const {
+        const float fps = targetFps();
+        if (!(fps > 1.f)) return 1;
+        const float hz = std::max(10.0f, targetHz.load());
+        return std::clamp((int)std::lround(hz / fps), 1, 8);
+    }
+    double outPeriodMs() const {
+        const float fps = targetFps();
+        if (fps > 1.f) return 1000.0 / (double)fps;
+        return dynDiv * vsyncPeriodMs();
+    }
     void notePhase(Clock::time_point ct);
     double lockPhase(double baseHold);
     // Java still has to acquire, so the present starts half a refresh early.
@@ -500,6 +514,8 @@ struct FrameGenState {
         haveDynX = haveDynV = haveDynTail = dynStalled = false;
         dynShown = VK_NULL_HANDLE;
         phaseCount = 0;
+        outCarry = 0;
+        haveOutOrigin = false;
     }
     // Keeps only this frame, shown as is.
     void restartDyn(int slot, Clock::time_point ct) {
@@ -550,15 +566,30 @@ struct FrameGenState {
         const double n = std::ceil(msBetween(base, t) / p);
         return base + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(n * p));
     }
-    // Panel refreshes from the last output vsync to v, modulo the divider.
+    // Nonzero while v is a repeat of the image already on screen.
     int outPhaseOf(Clock::time_point v) const {
+        if (targetFps() > 1.f) {
+            if (!haveOutOrigin) return 0;
+            const double p = vsyncPeriodMs();
+            const double need = std::max(p * 0.5, outPeriodMs() - outCarry);
+            if (msBetween(outOrigin, v) + 0.4 < need) return 1;
+            return 0;
+        }
         if (dynDiv <= 1 || !haveDynV) return 0;
         const long n = std::lround(msBetween(dynV, v) / vsyncPeriodMs());
         return (int)(((n % dynDiv) + dynDiv) % dynDiv);
     }
-    // First output vsync at or after t. It keeps the parity of dynV, so every
-    // image stays dynDiv refreshes on screen.
+    // First output vsync at or after t. VSYNC keeps the divider parity, so
+    // every image stays dynDiv refreshes on screen.
     Clock::time_point outVsyncAtOrAfter(Clock::time_point base, Clock::time_point t) const {
+        if (targetFps() > 1.f) {
+            const double p = vsyncPeriodMs();
+            Clock::time_point v = vsyncAtOrAfter(base, t);
+            for (int i = 0; i < 8 && outPhaseOf(v) != 0; ++i)
+                v = nearestVsync(base, v + std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double, std::milli>(p)));
+            return v;
+        }
         const Clock::time_point v = vsyncAtOrAfter(base, t);
         const int r = outPhaseOf(v);
         if (r == 0) return v;
@@ -1495,11 +1526,17 @@ void FrameGenState::pollScd(VulkanRendererContext* c) {
 
 void FrameGenState::publishSourceCap() {
     int cap = 0;
-    if (enabled.load(std::memory_order_relaxed) && mode.load(std::memory_order_relaxed) == 0 &&
-        !gSourceUncapped.load(std::memory_order_relaxed)) {
-        const int m = std::max(2, multiplier.load(std::memory_order_relaxed));
-        const float hz = targetHz.load(std::memory_order_relaxed);
-        cap = std::max(1, (int)std::lround(hz > 1.f ? hz / (float)m : 60.f / (float)m));
+    if (enabled.load(std::memory_order_relaxed)) {
+        const int m = mode.load(std::memory_order_relaxed);
+        if (m == 0 && !gSourceUncapped.load(std::memory_order_relaxed)) {
+            const int mult = std::max(2, multiplier.load(std::memory_order_relaxed));
+            const float hz = targetHz.load(std::memory_order_relaxed);
+            cap = std::max(1, (int)std::lround(hz > 1.f ? hz / (float)mult : 60.f / (float)mult));
+        } else if (m == 1) {
+            // A chosen target caps the game there. VSYNC leaves it uncapped.
+            const float fps = targetFps();
+            if (fps > 1.f) cap = (int)std::lround(fps);
+        }
     }
     gSourceCap.store(cap, std::memory_order_relaxed);
 }
@@ -2011,6 +2048,8 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
     const double hz = std::max(10.0f, targetHz.load());
     const double ratio = hz / src;
     const int m = mode.load();
+    // VSYNC fills up to the panel. A numeric target fills only up to itself.
+    const double ceiling = targetFps() > 1.f ? (double)targetFps() : hz / (double)std::max(1, dynDiv);
 
     int want = 0;
     if (m == 0) {
@@ -2018,8 +2057,8 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
         for (int n = multiplier.load(); n >= 2 && want == 0; --n)
             if (ratio >= n / 1.08) want = n - 1;
     }
-    else if (kApplied == 1) want = src < kDynOffRatio * hz / dynDiv ? 1 : 0;
-    else want = src < kDynOnRatio * hz / dynDiv ? 1 : 0;
+    else if (kApplied == 1) want = src < kDynOffRatio * ceiling ? 1 : 0;
+    else want = src < kDynOnRatio * ceiling ? 1 : 0;
 
     // Switching the multiplier is visible as a hitch, so require a stable vote.
     const int votes = m != 1 ? 8 : (kApplied == 1 ? kDynOffVotes : kDynOnVotes);
@@ -2211,8 +2250,10 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
     }
     if (m == 1) {
         const int div = outDivider();
-        if (div != dynDiv) {
+        const float fps = targetFps();
+        if (div != dynDiv || std::abs(fps - appliedTargetFps) > 0.5f) {
             dynDiv = div;
+            appliedTargetFps = fps;
             resetDyn();
             kApplied = -1;
             kVotes = 0;
@@ -2732,6 +2773,15 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         }
         dynStalled = false;
         dynX = pk.x;
+        if (targetFps() > 1.f) {
+            if (haveOutOrigin) {
+                const double used = msBetween(outOrigin, v);
+                const double need = std::max(vsyncPeriodMs() * 0.5, outPeriodMs() - outCarry);
+                outCarry = std::clamp(used - need, 0.0, outPeriodMs());
+            }
+            outOrigin = v;
+            haveOutOrigin = true;
+        }
         dynV = dynTail = v;
         haveDynX = haveDynV = haveDynTail = true;
         const double added = std::max(0.0, msBetween(pk.x, v) - 0.5 * p - kLatchMs);
@@ -2832,6 +2882,11 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         const auto now = Clock::now();
         Clock::time_point v = haveDynV ? nearestVsync(base, dynV + ms(pOut))
                                        : vsyncAtOrAfter(base, now + ms(lead));
+        if (haveDynV && targetFps() > 1.f) {
+            v = nearestVsync(base, (haveOutOrigin ? outOrigin : dynV) + ms(p));
+            for (int i = 0; i < 8 && outPhaseOf(v) != 0; ++i)
+                v = nearestVsync(base, v + ms(p));
+        }
         // A vsync is skipped only when this present cannot reach it.
         const double minAhead = kLatchMs + 2.0 + interpMsEma;
         if (msBetween(now, v) < minAhead) v = outVsyncAtOrAfter(base, now + ms(minAhead));
