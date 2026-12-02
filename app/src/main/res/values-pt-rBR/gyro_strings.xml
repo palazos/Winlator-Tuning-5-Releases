@@ -23,4 +23,5 @@
     <string name="gyro_hold_scale">Graus até o fundo</string>
     <string name="gyro_rate_scale">Graus por segundo até o fundo</string>
     <string name="gyro_recalibrate">Recalibrar</string>
+    <string name="gyro_recalibrated">Recalibrado</string>
 </resources>

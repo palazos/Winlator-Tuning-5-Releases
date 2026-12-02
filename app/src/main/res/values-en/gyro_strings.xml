@@ -23,4 +23,5 @@
     <string name="gyro_hold_scale">Degrees to full</string>
     <string name="gyro_rate_scale">Degrees per second to full</string>
     <string name="gyro_recalibrate">Recalibrate</string>
+    <string name="gyro_recalibrated">Recalibrated</string>
 </resources>

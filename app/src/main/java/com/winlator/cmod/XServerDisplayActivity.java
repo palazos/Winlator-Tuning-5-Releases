@@ -3352,7 +3352,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 Intent intent = new Intent(XServerDisplayActivity.this, MainActivity.class);
                 intent.putExtra("edit_input_controls", true);
                 intent.putExtra("selected_profile_id", profileId);
-                editInputControlsCallback = onReturn;
+                editInputControlsCallback = () -> {
+                    onReturn.run();
+                    restoreSidebarProfile(profileId);
+                };
                 controlsEditorActivityResultLauncher.launch(intent);
             }
 
@@ -3514,9 +3517,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 intent.putExtra("selected_profile_id",
                         position > 0 ? inputControlsManager.getProfiles().get(position - 1).id : 0);
                 editInputControlsCallback = () -> {
-                    hideInputControls();
+                    AdapterView.OnItemSelectedListener listener = spInputControlsProfile.getOnItemSelectedListener();
+                    spInputControlsProfile.setOnItemSelectedListener(null);
                     inputControlsManager.loadProfiles(true);
                     loadProfileSpinner.run();
+                    spInputControlsProfile.setOnItemSelectedListener(listener);
                     applySidebarInputControls.run();
                 };
                 controlsEditorActivityResultLauncher.launch(intent);
@@ -3582,7 +3587,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
             intent.putExtra("selected_profile_id",
                     position > 0 ? inputControlsManager.getProfiles().get(position - 1).id : 0);
             editInputControlsCallback = () -> {
-                hideInputControls();
                 inputControlsManager.loadProfiles(true);
                 loadProfileSpinner.run();
                 updateProfile.run();
@@ -3735,6 +3739,31 @@ public class XServerDisplayActivity extends AppCompatActivity {
         inputControlsView.invalidate();
         winHandler.sendGamepadState();
         GyroBridge.onProfileChanged(profile.id);
+    }
+
+    /** Put the sidebar and the running profile back after the controls editor. */
+    private void restoreSidebarProfile(int profileId) {
+        if (profileId <= 0 || inputControlsView == null || inputControlsManager == null) return;
+        ControlsProfile profile = inputControlsManager.getProfile(profileId);
+        if (profile == null) return;
+        Spinner spinner = findViewById(R.id.SPInputControlsProfile);
+        if (spinner == null) {
+            showInputControls(profile);
+            return;
+        }
+        spinner.post(() -> {
+            AdapterView.OnItemSelectedListener listener = spinner.getOnItemSelectedListener();
+            spinner.setOnItemSelectedListener(null);
+            for (int i = 0; i < spinner.getCount(); i++) {
+                Object item = spinner.getItemAtPosition(i);
+                if (item != null && profile.getName().equals(item.toString())) {
+                    spinner.setSelection(i, false);
+                    break;
+                }
+            }
+            spinner.setOnItemSelectedListener(listener);
+            showInputControls(profile);
+        });
     }
 
     private void hideInputControls() {

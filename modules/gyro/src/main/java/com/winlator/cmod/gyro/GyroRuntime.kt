@@ -1,12 +1,15 @@
 package com.winlator.cmod.gyro
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.Toast
 import com.winlator.cmod.gyro.api.GyroSessionHost
 
-internal class GyroRuntime(context: android.content.Context) {
-    private val store = GyroStore(context.applicationContext)
+internal class GyroRuntime(context: Context) {
+    private val appContext = context.applicationContext
+    private val store = GyroStore(appContext)
     private val sensors = GyroSensors(context.applicationContext)
     private val main = Handler(Looper.getMainLooper())
 
@@ -67,6 +70,8 @@ internal class GyroRuntime(context: android.content.Context) {
                 sensors.setNeutral(neutral)
             }
             onNeutral(neutral)
+            val label = appContext.gyroText("gyro_recalibrated", "Recalibrated")
+            Toast.makeText(appContext, label, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -151,4 +156,9 @@ internal class GyroRuntime(context: android.content.Context) {
     private fun refreshButton(show: Boolean) {
         button?.visibility = if (show) View.VISIBLE else View.GONE
     }
+}
+
+private fun Context.gyroText(name: String, fallback: String): String {
+    val id = resources.getIdentifier(name, "string", packageName)
+    return if (id != 0) getString(id) else fallback
 }

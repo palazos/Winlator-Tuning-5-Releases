@@ -109,7 +109,6 @@ internal object ControllerSidebar {
             val list = profiles()
             val id = if (position > 0 && position - 1 < list.size) list[position - 1].id else 0
             host.openEditor(id, Runnable {
-                host.hideProfile()
                 loadSpinner()
                 apply()
             })
