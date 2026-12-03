@@ -66,6 +66,7 @@ import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
 import com.winlator.cmod.modules.runtime.ControllerImprovesBridge
 import com.winlator.cmod.modules.runtime.VpnBridge
+import com.winlator.cmod.modules.ui.ModuleReadmeLink
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -303,7 +304,7 @@ private fun ModulePickRow(
                 }
             }
             if (entry.description.isNotBlank()) {
-                ModuleDescriptionButton(entry.displayName, entry.description)
+                ModuleDescriptionButton(entry.displayName, entry.description, entry.githubRepo)
             }
             Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         }
@@ -311,7 +312,7 @@ private fun ModulePickRow(
 }
 
 @Composable
-private fun ModuleDescriptionButton(name: String, description: String) {
+private fun ModuleDescriptionButton(name: String, description: String, githubRepo: String) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = !open }, modifier = Modifier.size(36.dp)) {
@@ -330,14 +331,16 @@ private fun ModuleDescriptionButton(name: String, description: String) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shadowElevation = 6.dp
                 ) {
-                    Text(
-                        description,
-                        modifier = Modifier
+                    Column(
+                        Modifier
                             .heightIn(max = 240.dp)
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(description, style = MaterialTheme.typography.bodySmall)
+                        ModuleReadmeLink(githubRepo)
+                    }
                 }
             }
         }

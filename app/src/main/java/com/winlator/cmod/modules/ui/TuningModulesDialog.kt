@@ -445,6 +445,7 @@ private fun ModuleInfoTip(entry: CatalogEntry, installed: Boolean) {
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(entry.description, style = MaterialTheme.typography.bodySmall)
+                        ModuleReadmeLink(entry.githubRepo)
                         if (games.isNotEmpty()) {
                             Text(
                                 "Patched games",
