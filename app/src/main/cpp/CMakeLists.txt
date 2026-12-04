@@ -172,7 +172,7 @@ add_custom_command(
 
 # tuningFG compute shaders (isolated under vulkan/tuningFG).
 set(FG_SHADER_HEADERS "")
-foreach(FG_SHADER down me select interp scd copy)
+foreach(FG_SHADER down me select interp scd copy hud)
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fg_${FG_SHADER}_comp.h
         COMMAND glslangValidator -V --vn fg_${FG_SHADER}_comp_code

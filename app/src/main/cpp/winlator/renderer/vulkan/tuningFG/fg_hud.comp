@@ -1,0 +1,76 @@
+#version 450
+// Once per real frame, at half resolution. A slow chroma average keeps a
+// coloured stroke that stays on the same pixel and forgets scenery that moves
+// through it. The ink is stored here so interpolation only samples it.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D curTex;
+layout(binding = 1) uniform sampler2D emaTex;
+layout(binding = 2) uniform sampler2D scdTex;
+layout(binding = 3, rgba16f) uniform writeonly image2D emaOut;
+layout(binding = 6, rgba16f) uniform writeonly image2D inkOut;
+
+layout(push_constant) uniform PC {
+    vec2  size;
+    float alpha;
+    float pad;
+} pc;
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(gid), pc.size))) return;
+    vec2 uv = (vec2(gid) + 0.5) / pc.size;
+    vec3 rgb = textureLod(curTex, uv, 0.0).rgb;
+    vec3 chroma = rgb - vec3(dot(rgb, vec3(1.0 / 3.0)));
+    bool cut = texelFetch(scdTex, ivec2(0), 0).b > 0.5;
+    vec3 prev = texelFetch(emaTex, gid, 0).rgb;
+    vec3 ema = cut ? vec3(0.0) : mix(prev, chroma, pc.alpha);
+
+    vec3 blur = vec3(0.0);
+    vec3 chromaBlur = vec3(0.0);
+    vec3 bg = vec3(0.0);
+    float sum = 0.0;
+    float stepMx = 0.0;
+    float stepMn = 1.0;
+    ivec2 last = ivec2(pc.size) - 1;
+    vec2 stepUv = 1.0 / pc.size;
+    for (int j = -2; j <= 2; ++j) {
+        for (int i = -2; i <= 2; ++i) {
+            ivec2 p = clamp(gid + ivec2(i, j), ivec2(0), last);
+            vec4 e = texelFetch(emaTex, p, 0);
+            blur += e.rgb;
+            vec3 srgb = textureLod(curTex, uv + vec2(float(i), float(j)) * stepUv, 0.0).rgb;
+            chromaBlur += srgb - vec3(dot(srgb, vec3(1.0 / 3.0)));
+            // Neighbours that are already a stroke are not the background.
+            float w = 1.0 - e.a;
+            w = w * w * w;
+            bg += w * srgb;
+            sum += w;
+            // A letter or a bar is a hard step next to a flat side. Marked here
+            // so the full-resolution pass does not resample its neighbours.
+            if (abs(i) + abs(j) == 1) {
+                float d = max(max(abs(srgb.r - rgb.r), abs(srgb.g - rgb.g)), abs(srgb.b - rgb.b));
+                stepMx = max(stepMx, d);
+                stepMn = min(stepMn, d);
+            }
+        }
+    }
+    blur *= 1.0 / 25.0;
+    chromaBlur *= 1.0 / 25.0;
+    // A letter or energy bar that moved away leaves a flat pixel where the
+    // average still has an edge. Drop it this frame; waiting for the average
+    // to fade is what shifted and pixelated that edge.
+    vec3 emaDetail = ema - blur;
+    vec3 curDetail = chroma - chromaBlur;
+    bool left = !cut && length(emaDetail) > 0.014 && length(curDetail) < 0.35 * length(emaDetail);
+    if (left) ema = chroma;
+    float mag = (cut || left) ? 0.0 : length(emaDetail);
+    float mask = smoothstep(0.006, 0.014, mag);
+    vec3 ink = vec3(0.0);
+    if (!cut && !left && mask > 0.0 && sum > 0.0081)
+        ink = mask * (rgb - bg / sum);
+    // Alpha above 1 means "hard edge beside a flat fill". The mask is the fraction.
+    bool uiEdge = stepMx >= 0.35 && stepMn < 0.12;
+    imageStore(emaOut, gid, vec4(ema, mask));
+    imageStore(inkOut, gid, vec4(ink, uiEdge ? 1.0 + mask : mask));
+}

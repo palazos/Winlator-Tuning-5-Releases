@@ -16,6 +16,7 @@
 #include "fg_interp_comp.h"
 #include "fg_scd_comp.h"
 #include "fg_copy_comp.h"
+#include "fg_hud_comp.h"
 
 namespace {
 
@@ -140,6 +141,7 @@ struct InterpPC {
     float outSize[2]; float fieldSize[2]; float t, confLo, confHi, staticTh, fieldT;
     int32_t mode;
 };
+struct HudPC { float size[2]; float alpha; float pad; };
 struct ScdPC    { int32_t size[2]; float cutTh, cutRatio; float pad[4]; };
 struct CopyPC   { int32_t unused[2]; };
 constexpr uint32_t kPushSize = 128;
@@ -148,6 +150,7 @@ static_assert(sizeof(MePC) == 72 && offsetof(MePC, allocSize) == 40 &&
               offsetof(MePC, blockSize) == 48, "MePC layout");
 static_assert(sizeof(SelPC) == 48 && offsetof(SelPC, allocSize) == 32, "SelPC layout");
 static_assert(sizeof(InterpPC) == 40 && offsetof(InterpPC, mode) == 36, "InterpPC layout");
+static_assert(sizeof(HudPC) == 16, "HudPC layout");
 static_assert(sizeof(MePC) <= kPushSize && sizeof(SelPC) <= kPushSize &&
               sizeof(InterpPC) <= kPushSize && sizeof(ScdPC) <= kPushSize &&
               sizeof(DownPC) <= kPushSize, "push constant size");
@@ -228,6 +231,7 @@ struct FrameGenState {
 
     // Geometry. lw/bw are the active rectangle; alw/abw are the allocated images.
     uint32_t W = 0, H = 0;
+    uint32_t hudW = 0, hudH = 0;
     int      levels = 0, allocLevels = 0;
     uint32_t lw[kMaxLevels] = {}, lh[kMaxLevels] = {};
     uint32_t bw[kMaxLevels] = {}, bh[kMaxLevels] = {};  // active block field per level
@@ -251,7 +255,8 @@ struct FrameGenState {
     VkSampler             nearestSampler = VK_NULL_HANDLE;
     VkPipeline            pipeDown = VK_NULL_HANDLE, pipeMe = VK_NULL_HANDLE,
                           pipeSelect = VK_NULL_HANDLE, pipeInterp = VK_NULL_HANDLE,
-                          pipeScd = VK_NULL_HANDLE, pipeCopy = VK_NULL_HANDLE;
+                          pipeScd = VK_NULL_HANDLE, pipeCopy = VK_NULL_HANDLE,
+                          pipeHud = VK_NULL_HANDLE;
     VkQueryPool           queryPool = VK_NULL_HANDLE;
     VkSemaphore           sceneDone = VK_NULL_HANDLE;
     VkSemaphore           computeDone = VK_NULL_HANDLE;
@@ -267,6 +272,12 @@ struct FrameGenState {
     FgImage      vecField[kRing];
     FgImage      scd[kRing];
     FgImage      scdPrev;
+    // Half-resolution chroma average, ping-ponged. hudInk is what interpolation
+    // samples, so the per-vsync pass does not rebuild the stroke.
+    FgImage      hudEma[2];
+    FgImage      hudInk;
+    int          hudPhase = 0;
+    int          hudTick = 0;
     // Host copy of each slot's scene-cut result, for the perf log.
     VkBuffer       scdReadBuf = VK_NULL_HANDLE;
     VkDeviceMemory scdReadMem = VK_NULL_HANDLE;
@@ -285,6 +296,7 @@ struct FrameGenState {
     VkDescriptorSet dsScd[kRing] = {};
     VkDescriptorSet dsKeepField = VK_NULL_HANDLE;
     VkDescriptorSet dsKeepScd[kRing] = {};
+    VkDescriptorSet dsHud[kRing][2] = {};
     VkDescriptorSet dsInterp[kRing][kRing][kGenImages] = {};
     VkDescriptorSet composeScene[kRing] = {};
     VkDescriptorSet composeGen[kGenImages] = {};
@@ -431,7 +443,9 @@ struct FrameGenState {
     void writeCompute(VulkanRendererContext* c, VkDescriptorSet ds,
                       VkImageView a, VkImageLayout la, VkImageView b, VkImageLayout lb,
                       VkImageView cc, VkImageLayout lc, VkImageView out,
-                      VkImageView extra = VK_NULL_HANDLE);
+                      VkImageView extra = VK_NULL_HANDLE,
+                      VkImageView hud = VK_NULL_HANDLE,
+                      VkImageView ink = VK_NULL_HANDLE);
     void writeCompose(VulkanRendererContext* c, VkDescriptorSet ds, VkImageView view,
                       VkImageLayout layout);
 
@@ -722,17 +736,17 @@ VkPipeline FrameGenState::makeComputePipeline(VulkanRendererContext* c, const ui
 bool FrameGenState::createPipelines(VulkanRendererContext* c) {
     auto& vk = c->vk_;
 
-    VkDescriptorSetLayoutBinding b[5]{};
-    for (int i = 0; i < 5; ++i) {
+    VkDescriptorSetLayoutBinding b[7]{};
+    for (int i = 0; i < 7; ++i) {
         b[i].binding = (uint32_t)i;
         b[i].descriptorCount = 1;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        b[i].descriptorType = (i == 3) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                       : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b[i].descriptorType = (i == 3 || i == 6) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                 : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    lci.bindingCount = 5;
+    lci.bindingCount = 7;
     lci.pBindings = b;
     if (vk.CreateDescriptorSetLayout(c->device, &lci, nullptr, &compLayout) != VK_SUCCESS)
         return false;
@@ -771,6 +785,7 @@ bool FrameGenState::createPipelines(VulkanRendererContext* c) {
     pipeInterp = makeComputePipeline(c, fg_interp_comp_code, sizeof(fg_interp_comp_code));
     pipeScd    = makeComputePipeline(c, fg_scd_comp_code,    sizeof(fg_scd_comp_code));
     pipeCopy   = makeComputePipeline(c, fg_copy_comp_code,   sizeof(fg_copy_comp_code));
+    pipeHud    = makeComputePipeline(c, fg_hud_comp_code,    sizeof(fg_hud_comp_code));
 
     VkSamplerCreateInfo sci{};
     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -888,25 +903,29 @@ VkDescriptorSet FrameGenState::allocSet(VulkanRendererContext* c, VkDescriptorSe
 void FrameGenState::writeCompute(VulkanRendererContext* c, VkDescriptorSet ds,
                                  VkImageView a, VkImageLayout la, VkImageView b, VkImageLayout lb,
                                  VkImageView cc, VkImageLayout lc, VkImageView out,
-                                 VkImageView extra) {
+                                 VkImageView extra, VkImageView hud, VkImageView ink) {
     if (!extra) extra = dummy.view;
-    VkDescriptorImageInfo infos[5]{};
+    if (!hud) hud = dummy.view;
+    if (!ink) ink = dummy.view;
+    VkDescriptorImageInfo infos[7]{};
     infos[0] = {linearSampler, a, la};
     infos[1] = {linearSampler, b, lb};
     infos[2] = {nearestSampler, cc, lc};
     infos[3] = {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL};
     infos[4] = {nearestSampler, extra, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[5]{};
-    for (int i = 0; i < 5; ++i) {
+    infos[5] = {linearSampler, hud, VK_IMAGE_LAYOUT_GENERAL};
+    infos[6] = {VK_NULL_HANDLE, ink, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[7]{};
+    for (int i = 0; i < 7; ++i) {
         w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[i].dstSet = ds;
         w[i].dstBinding = (uint32_t)i;
         w[i].descriptorCount = 1;
-        w[i].descriptorType = (i == 3) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                       : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w[i].descriptorType = (i == 3 || i == 6) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                 : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w[i].pImageInfo = &infos[i];
     }
-    c->vk_.UpdateDescriptorSets(c->device, 5, w, 0, nullptr);
+    c->vk_.UpdateDescriptorSets(c->device, 7, w, 0, nullptr);
 }
 
 void FrameGenState::writeCompose(VulkanRendererContext* c, VkDescriptorSet ds, VkImageView view,
@@ -1017,6 +1036,13 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     }
     if (!makeImage(c, dummy, 1, 1, F16, computeUse)) return false;
     if (!makeImage(c, scdPrev, 1, 1, F16, histUse)) return false;
+    hudW = std::max(1u, W / 2);
+    hudH = std::max(1u, H / 2);
+    if (!makeImage(c, hudEma[0], hudW, hudH, F16, histUse)) return false;
+    if (!makeImage(c, hudEma[1], hudW, hudH, F16, histUse)) return false;
+    if (!makeImage(c, hudInk, hudW, hudH, F16, histUse)) return false;
+    hudPhase = 0;
+    hudTick = 0;
     for (int j = 0; j < kGenImages; ++j)
         if (!makeImage(c, gen[j], W, H, VK_FORMAT_R8G8B8A8_UNORM, computeUse)) return false;
 
@@ -1040,13 +1066,16 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     for (int s = 0; s < kRing; ++s) { toGeneral(vecField[s]); toGeneral(scd[s]); }
     toGeneral(dummy);
     toGeneral(scdPrev);
+    toGeneral(hudEma[0]);
+    toGeneral(hudEma[1]);
+    toGeneral(hudInk);
     for (int j = 0; j < kGenImages; ++j) toGeneral(gen[j]);
     vk.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                           0, 0, nullptr, 0, nullptr, (uint32_t)bars.size(), bars.data());
     if (fvk.CmdClearColorImage) {
-        FgImage* clr[] = {&fieldPrev, &scdPrev};
-        VkImageMemoryBarrier tb[2]{};
-        for (int i = 0; i < 2; ++i) {
+        FgImage* clr[] = {&fieldPrev, &scdPrev, &hudEma[0], &hudEma[1], &hudInk};
+        VkImageMemoryBarrier tb[5]{};
+        for (int i = 0; i < 5; ++i) {
             tb[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
             tb[i].oldLayout = tb[i].newLayout = VK_IMAGE_LAYOUT_GENERAL;
             tb[i].srcQueueFamilyIndex = tb[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -1056,27 +1085,27 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
             tb[i].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         }
         vk.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, tb);
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 5, tb);
         VkClearColorValue z{};
         VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 5; ++i)
             fvk.CmdClearColorImage(cb, clr[i]->image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &range);
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 5; ++i) {
             tb[i].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             tb[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         }
         vk.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 2, tb);
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 5, tb);
     }
     c->endOneTime(cb);
 
     // Per slot: pyramid + compose; per ordered pair: search/prop per level, select, interp per gen image.
     constexpr uint32_t kSets = kRing * (kMaxLevels + 3) +
                                kRing * (kRing - 1) * (2 * kMaxLevels + 1 + kGenImages) +
-                               kGenImages + 16;
+                               kGenImages + 24;
     VkDescriptorPoolSize sizes[2] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSets * 4},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kSets * 2},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSets * 5},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kSets * 3},
     };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1117,7 +1146,7 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
             for (int j = 0; j < kGenImages; ++j) {
                 dsInterp[p][q][j] = allocSet(c, compLayout);
                 writeCompute(c, dsInterp[p][q][j], scene[p].view, RO, scene[q].view, RO,
-                             vecField[q].view, GEN, gen[j].view, scd[q].view);
+                             vecField[q].view, GEN, gen[j].view, scd[q].view, hudInk.view);
             }
         }
     }
@@ -1129,6 +1158,13 @@ bool FrameGenState::createResources(VulkanRendererContext* c) {
     }
     dsKeepField = allocSet(c, compLayout);
     writeCompute(c, dsKeepField, fieldB[0].view, GEN, dv, GEN, dv, GEN, fieldPrev.view);
+    for (int s = 0; s < kRing; ++s) {
+        for (int phase = 0; phase < 2; ++phase) {
+            dsHud[s][phase] = allocSet(c, compLayout);
+            writeCompute(c, dsHud[s][phase], scene[s].view, RO, hudEma[phase].view, GEN,
+                         scd[s].view, GEN, hudEma[phase ^ 1].view, dv, dv, hudInk.view);
+        }
+    }
     for (int j = 0; j < kGenImages; ++j) {
         composeGen[j] = allocSet(c, c->dsLayout);
         writeCompose(c, composeGen[j], gen[j].view, GEN);
@@ -1154,6 +1190,7 @@ void FrameGenState::destroyResources(VulkanRendererContext* c) {
     std::memset(composeGen, 0, sizeof(composeGen));
     std::memset(dsScd, 0, sizeof(dsScd));
     std::memset(dsKeepScd, 0, sizeof(dsKeepScd));
+    std::memset(dsHud, 0, sizeof(dsHud));
     dsKeepField = VK_NULL_HANDLE;
 
     for (int s = 0; s < kRing; ++s) {
@@ -1173,6 +1210,12 @@ void FrameGenState::destroyResources(VulkanRendererContext* c) {
     }
     destroyImage(c, dummy);
     destroyImage(c, scdPrev);
+    destroyImage(c, hudEma[0]);
+    destroyImage(c, hudEma[1]);
+    destroyImage(c, hudInk);
+    hudW = hudH = 0;
+    hudPhase = 0;
+    hudTick = 0;
     if (scdReadBuf) vk.DestroyBuffer(c->device, scdReadBuf, nullptr);
     if (scdReadMem) vk.FreeMemory(c->device, scdReadMem, nullptr);
     scdReadBuf = VK_NULL_HANDLE;
@@ -1224,7 +1267,8 @@ void FrameGenState::destroyPipelines(VulkanRendererContext* c) {
     sceneDone = computeDone = VK_NULL_HANDLE;
     if (scenePass) vk.DestroyRenderPass(c->device, scenePass, nullptr);
     scenePass = VK_NULL_HANDLE;
-    VkPipeline* pipes[] = {&pipeDown, &pipeMe, &pipeSelect, &pipeInterp, &pipeScd, &pipeCopy};
+    VkPipeline* pipes[] = {&pipeDown, &pipeMe, &pipeSelect, &pipeInterp, &pipeScd, &pipeCopy,
+                           &pipeHud};
     for (VkPipeline* p : pipes) {
         if (*p) vk.DestroyPipeline(c->device, *p, nullptr);
         *p = VK_NULL_HANDLE;
@@ -1477,6 +1521,20 @@ void FrameGenState::recordCompute(VulkanRendererContext* c, VkCommandBuffer cb, 
         scdPending[cur] = true;
     }
     stamp(2, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+    // The neighbourhood is the expensive part and it sits on the real frame.
+    // Refreshing the mask one frame out of four keeps it current through a pan.
+    if ((hudTick++ & 3) == 0) {
+        rw();
+        HudPC hpc{};
+        hpc.size[0] = (float)hudW;
+        hpc.size[1] = (float)hudH;
+        hpc.alpha = 0.08f;
+        hpc.pad = 0.f;
+        dispatch(c, cb, pipeHud, dsHud[cur][hudPhase], &hpc, sizeof(hpc), hudW, hudH);
+        hudPhase ^= 1;
+        rw();
+    }
 
     select(firstPhase);
     stamp(3, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
