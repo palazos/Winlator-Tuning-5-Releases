@@ -6,9 +6,18 @@ import android.view.ViewGroup
 /** What the game activity lets the gyro module drive. */
 interface GyroSessionHost {
     fun displayRotation(): Int
+
+    /** Guest pixels across the landscape screen. The pointer travel follows this. */
+    fun pointerSpanX(): Int
+
+    /** Guest pixels down the landscape screen. */
+    fun pointerSpanY(): Int
     fun onStick(lx: Float, ly: Float, rx: Float, ry: Float)
     fun onMouse(dx: Int, dy: Int)
     fun clearStick()
+
+    /** Place the pointer in the middle of the screen without a look delta. */
+    fun centerPointer()
 }
 
 /** Contract between the product shell and the Dex-loaded gyro plugin. */

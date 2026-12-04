@@ -8,23 +8,24 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import kotlin.math.abs
 
 internal interface GyroListener {
-    /** Yaw, pitch, roll relative to the neutral, in degrees. */
+    /** Yaw, pitch, roll in degrees. Landscape: yaw twists flat, pitch lifts the top, roll lifts a side. */
     fun onHold(degrees: FloatArray, dtSec: Float)
-    /** Yaw, pitch, roll in degrees per second, in screen axes. */
+    /** How fast that tilt is changing, in degrees per second. */
     fun onRate(degreesPerSec: FloatArray, dtSec: Float)
 }
 
 /**
- * Hold reads the fused rotation vector. Rate reads the gyroscope and uses the
- * same fusion only to express that spin in the screen's axes.
+ * Landscape axes. Gravity gives pitch and roll. Yaw is the turn around the
+ * vertical: the right side moving away from you, which gravity cannot see.
  */
 internal class GyroSensors(context: Context) {
     private val sensorManager = context.applicationContext
         .getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-        ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val main = Handler(Looper.getMainLooper())
 
@@ -33,32 +34,49 @@ internal class GyroSensors(context: Context) {
     private var rotationOf: () -> Int = { Surface.ROTATION_0 }
     private var token = 0
     private var registered = false
-    private var savedNeutral: FloatArray? = null
+    private var savedGravity: FloatArray? = null
     private var savedRotation = Int.MIN_VALUE
-    private var liveNeutral: FloatArray? = null
+    private var liveGravity: FloatArray? = null
     private var liveRotation = Int.MIN_VALUE
-    private var screenMatrix: FloatArray? = null
-    private var lastTimestamp = 0L
-
-    private val orientation = FloatArray(3)
-    private val matrix = FloatArray(9)
-    private val remapped = FloatArray(9)
+    private var gravityTimestamp = 0L
+    private var gyroTimestamp = 0L
+    private var lastTilt: FloatArray? = null
+    private var yawDegrees = 0f
+    private var yawRate = 0f
+    private var pitchRate = 0f
+    private var rollRate = 0f
+    private val up = floatArrayOf(0f, 0f, 1f)
 
     private val sessionListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val current = listener ?: return
             val eventToken = token
-            val dt = dtSeconds(event.timestamp)
             if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
-                val rate = screenRate(event.values) ?: return
-                if (eventToken != token) return
-                current.onRate(rate, dt)
+                val dt = dtSeconds(gyroTimestamp, event.timestamp)
+                gyroTimestamp = event.timestamp
+                noteYaw(event.values[0], event.values[1], event.values[2], dt)
                 return
             }
-            val absolute = orientationOf(event.values) ?: return
-            val relative = relativeToNeutral(absolute)
+            rememberUp(event.values)
+            val dt = dtSeconds(gravityTimestamp, event.timestamp)
+            gravityTimestamp = event.timestamp
+            val gravity = GyroMath.screenGravity(
+                rotationOf(),
+                event.values[0],
+                event.values[1],
+                event.values[2]
+            )
+            val tilt = tiltFrom(gravity)
+            tilt[0] = yawDegrees
             if (eventToken != token) return
-            current.onHold(relative, dt)
+            current.onHold(tilt, dt)
+            val previous = lastTilt
+            lastTilt = tilt.copyOf()
+            if (previous != null && dt >= 0.001f) {
+                pitchRate = (tilt[1] - previous[1]) / dt
+                rollRate = (tilt[2] - previous[2]) / dt
+                current.onRate(floatArrayOf(yawRate, pitchRate, rollRate), dt)
+            }
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -66,15 +84,13 @@ internal class GyroSensors(context: Context) {
 
     fun setNeutral(neutral: GyroNeutral?) {
         synchronized(lock) {
-            liveNeutral = null
+            liveGravity = null
             liveRotation = Int.MIN_VALUE
-            if (neutral == null) {
-                savedNeutral = null
-                savedRotation = Int.MIN_VALUE
-            } else {
-                savedNeutral = floatArrayOf(neutral.azimuth, neutral.pitch, neutral.roll)
-                savedRotation = neutral.rotation
-            }
+            lastTilt = null
+            yawDegrees = 0f
+            yawRate = 0f
+            savedGravity = neutral?.let { gravityOf(it) }
+            savedRotation = neutral?.rotation ?: Int.MIN_VALUE
         }
     }
 
@@ -83,8 +99,12 @@ internal class GyroSensors(context: Context) {
         rotationOf = rotation
         if (registered) return
         registered = true
-        lastTimestamp = 0L
-        rotationSensor?.let {
+        gravityTimestamp = 0L
+        gyroTimestamp = 0L
+        lastTilt = null
+        yawDegrees = 0f
+        yawRate = 0f
+        gravitySensor?.let {
             sensorManager.registerListener(sessionListener, it, SensorManager.SENSOR_DELAY_GAME)
         }
         gyroSensor?.let {
@@ -98,19 +118,21 @@ internal class GyroSensors(context: Context) {
         if (!registered) return
         sensorManager.unregisterListener(sessionListener)
         registered = false
-        screenMatrix = null
-        lastTimestamp = 0L
+        gravityTimestamp = 0L
+        gyroTimestamp = 0L
+        lastTilt = null
+        yawDegrees = 0f
+        yawRate = 0f
     }
 
-    /** One orientation sample. [onResult] runs on the main thread. */
+    /** One gravity sample in screen axes. [onResult] runs on the main thread. */
     fun readNeutral(rotation: Int, onResult: (FloatArray, Int) -> Unit) {
-        val sensor = rotationSensor ?: return
+        val sensor = gravitySensor ?: return
         val oneShot = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 sensorManager.unregisterListener(this)
-                val angles = orientationOf(event.values, rotation) ?: return
-                val copy = angles.copyOf()
-                main.post { onResult(copy, rotation) }
+                val gravity = GyroMath.screenGravity(rotation, event.values[0], event.values[1], event.values[2])
+                main.post { onResult(gravity, rotation) }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -118,69 +140,58 @@ internal class GyroSensors(context: Context) {
         sensorManager.registerListener(oneShot, sensor, SensorManager.SENSOR_DELAY_GAME)
     }
 
-    private fun relativeToNeutral(absolute: FloatArray): FloatArray {
+    private fun rememberUp(values: FloatArray) {
+        val x = values[0]
+        val y = values[1]
+        val z = values[2]
+        val mag = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+        if (mag < 1e-3f) return
+        up[0] = x / mag
+        up[1] = y / mag
+        up[2] = z / mag
+    }
+
+    private fun noteYaw(gyroX: Float, gyroY: Float, gyroZ: Float, dt: Float) {
+        val rate = GyroMath.yawAboutUp(gyroX, gyroY, gyroZ, up[0], up[1], up[2])
+        yawRate = if (abs(rate) < 1.5f) 0f else rate
+        yawDegrees += yawRate * dt
+    }
+
+    private fun tiltFrom(gravity: FloatArray): FloatArray {
         synchronized(lock) {
             val rotation = rotationOf()
-            val saved = savedNeutral
+            val saved = savedGravity
             val zero = if (saved != null && savedRotation == rotation) {
                 saved
             } else {
-                var live = liveNeutral
+                var live = liveGravity
                 if (live == null || liveRotation != rotation) {
-                    live = absolute.copyOf()
-                    liveNeutral = live
+                    live = gravity.copyOf()
+                    liveGravity = live
                     liveRotation = rotation
                 }
                 live
             }
-            return floatArrayOf(
-                Math.toDegrees(GyroMath.wrapRadians(absolute[0] - zero[0]).toDouble()).toFloat(),
-                Math.toDegrees(GyroMath.wrapRadians(absolute[1] - zero[1]).toDouble()).toFloat(),
-                Math.toDegrees(GyroMath.wrapRadians(absolute[2] - zero[2]).toDouble()).toFloat()
-            )
+            return GyroMath.tiltFromGravity(zero, gravity)
         }
     }
 
-    private fun screenRate(deviceRadPerSec: FloatArray): FloatArray? {
-        val basis = screenMatrix ?: return null
-        val x = deviceRadPerSec[0]
-        val y = deviceRadPerSec[1]
-        val z = deviceRadPerSec[2]
-        val pitch = basis[0] * x + basis[1] * y + basis[2] * z
-        val roll = basis[3] * x + basis[4] * y + basis[5] * z
-        val yaw = basis[6] * x + basis[7] * y + basis[8] * z
-        return floatArrayOf(
-            Math.toDegrees(yaw.toDouble()).toFloat(),
-            Math.toDegrees(pitch.toDouble()).toFloat(),
-            Math.toDegrees(roll.toDouble()).toFloat()
-        )
+    private fun gravityOf(neutral: GyroNeutral): FloatArray? {
+        val direct = neutral.gravity
+        if (direct != null && direct.size == 3) return normalize(direct)
+        val matrix = neutral.matrix
+        if (matrix != null && matrix.size == 9) return normalize(floatArrayOf(matrix[6], matrix[7], matrix[8]))
+        return null
     }
 
-    private fun orientationOf(vector: FloatArray, rotation: Int = rotationOf()): FloatArray? {
-        synchronized(lock) {
-            SensorManager.getRotationMatrixFromVector(matrix, vector)
-            val axes = screenAxes(rotation)
-            val remappedOk = SensorManager.remapCoordinateSystem(matrix, axes[0], axes[1], remapped)
-            val used = if (remappedOk) remapped else matrix
-            SensorManager.getOrientation(used, orientation)
-            screenMatrix = used.copyOf()
-            return floatArrayOf(orientation[0], orientation[1], orientation[2])
-        }
+    private fun normalize(vector: FloatArray): FloatArray? {
+        val mag = Math.sqrt((vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).toDouble()).toFloat()
+        if (abs(mag) < 1e-3f) return null
+        return floatArrayOf(vector[0] / mag, vector[1] / mag, vector[2] / mag)
     }
 
-    private fun dtSeconds(timestamp: Long): Float {
-        val previous = lastTimestamp
-        lastTimestamp = timestamp
+    private fun dtSeconds(previous: Long, timestamp: Long): Float {
         if (previous == 0L) return 0.016f
         return ((timestamp - previous) / 1_000_000_000f).coerceIn(0f, 0.1f)
-    }
-
-    private fun screenAxes(rotation: Int): IntArray {
-        return when (rotation) {
-            Surface.ROTATION_90 -> intArrayOf(SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X)
-            Surface.ROTATION_180 -> intArrayOf(SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y)
-            Surface.ROTATION_270 -> intArrayOf(SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X)
-            else -> intArrayOf(SensorManager.AXIS_X, SensorManager.AXIS_Y)
-        }
     }
 }

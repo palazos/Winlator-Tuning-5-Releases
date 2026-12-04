@@ -41,16 +41,207 @@ internal object GyroMath {
         return if (value < 0f) -shaped else shaped
     }
 
-    fun mouseStep(x: Float, y: Float, dtSec: Float, remX: Float, remY: Float): MouseStep {
+    /**
+     * Rotation matrix whose orientation angles match [azimuth], [pitch] and [roll] in degrees.
+     * Same extraction as Android's getOrientation: Rz(-azimuth) then Rx(-pitch) then Ry(roll).
+     */
+    fun matrixFromOrientation(azimuth: Float, pitch: Float, roll: Float): FloatArray {
+        val az = Math.toRadians((-azimuth).toDouble()).toFloat()
+        val p = Math.toRadians((-pitch).toDouble()).toFloat()
+        val r = Math.toRadians(roll.toDouble()).toFloat()
+        return multiply(multiply(rotationZ(az), rotationX(p)), rotationY(r))
+    }
+
+    /** Yaw, pitch, roll of [current] relative to [neutral], in degrees. Pitch is not folded at the upright pose. */
+    fun relativeDegrees(neutral: FloatArray, current: FloatArray): FloatArray {
+        return orientationDegrees(multiply(transpose(neutral), current))
+    }
+
+    fun orientationDegrees(matrix: FloatArray): FloatArray {
+        val yaw = Math.atan2(matrix[1].toDouble(), matrix[4].toDouble())
+        val pitch = Math.asin((-matrix[7]).coerceIn(-1f, 1f).toDouble())
+        val roll = Math.atan2((-matrix[6]).toDouble(), matrix[8].toDouble())
+        return floatArrayOf(
+            Math.toDegrees(yaw).toFloat(),
+            Math.toDegrees(pitch).toFloat(),
+            Math.toDegrees(roll).toFloat()
+        )
+    }
+
+    fun rotated(neutral: FloatArray, azimuth: Float, pitch: Float, roll: Float): FloatArray {
+        return multiply(neutral, matrixFromOrientation(azimuth, pitch, roll))
+    }
+
+    /**
+     * Gyro rad/s in device axes to yaw, pitch, roll deg/s in screen axes.
+     * [rotation] matches Surface.ROTATION_0..270 (0, 1, 2, 3). Signs follow
+     * getOrientation, so a pitch in Hold and in Rate moves the same way.
+     */
+    /**
+     * Hold sample. Pitch and roll follow gravity, so a heading drift does not
+     * move them. Yaw is the heading change and can still wander.
+     */
+    /**
+     * Landscape, long side left to right. [neutral] and [current] are unit
+     * up-vectors in screen axes. Pitch lifts the top edge (around the long
+     * side). Roll lifts the left or right edge. The flat twist is yaw and is
+     * not in these vectors.
+     */
+    fun tiltFromGravity(neutral: FloatArray, current: FloatArray): FloatArray {
+        val crossX = neutral[1] * current[2] - neutral[2] * current[1]
+        val crossY = neutral[2] * current[0] - neutral[0] * current[2]
+        val crossZ = neutral[0] * current[1] - neutral[1] * current[0]
+        val sinAngle = Math.sqrt((crossX * crossX + crossY * crossY + crossZ * crossZ).toDouble()).toFloat()
+        val cosAngle = (neutral[0] * current[0] + neutral[1] * current[1] + neutral[2] * current[2]).coerceIn(-1f, 1f)
+        if (sinAngle < 1e-4f) return floatArrayOf(0f, 0f, 0f)
+        val angle = Math.atan2(sinAngle.toDouble(), cosAngle.toDouble())
+        val toDeg = (180.0 / Math.PI)
+        val pitch = (toDeg * angle * (-crossX / sinAngle)).toFloat()
+        val roll = (toDeg * angle * (-crossY / sinAngle)).toFloat()
+        return floatArrayOf(0f, pitch, roll)
+    }
+
+    /**
+     * Heading change, degrees per second. [gyro] and [up] are in device axes.
+     * [up] points at the sky. Pushing the right side away from you is positive,
+     * so the pointer X moves right.
+     */
+    fun yawAboutUp(gyroX: Float, gyroY: Float, gyroZ: Float, upX: Float, upY: Float, upZ: Float): Float {
+        val alongUp = gyroX * upX + gyroY * upY + gyroZ * upZ
+        return alongUp * (180.0 / Math.PI).toFloat()
+    }
+
+    fun screenGravity(rotation: Int, x: Float, y: Float, z: Float): FloatArray {
+        val sx: Float
+        val sy: Float
+        val sz: Float
+        when (rotation) {
+            1 -> { sx = y; sy = -x; sz = z }
+            2 -> { sx = -x; sy = -y; sz = z }
+            3 -> { sx = -y; sy = x; sz = z }
+            else -> { sx = x; sy = y; sz = z }
+        }
+        val mag = Math.sqrt((sx * sx + sy * sy + sz * sz).toDouble()).toFloat()
+        if (mag < 1e-3f) return floatArrayOf(0f, 0f, 1f)
+        return floatArrayOf(sx / mag, sy / mag, sz / mag)
+    }
+
+    fun stableHoldDegrees(neutral: FloatArray, current: FloatArray): FloatArray {
+        val yaw = wrapDegrees(unfoldedYaw(current) - unfoldedYaw(neutral))
+        val tilt = gravityTilt(neutral, current)
+        return floatArrayOf(yaw, tilt[0], tilt[1])
+    }
+
+    /** 1 is the least sensitive stored scale, 100 the most. */
+    fun sensitivity(rate: Boolean, degrees: Float): Int {
+        val least = if (rate) 360f else 90f
+        val most = if (rate) 20f else 5f
+        val span = ((least - degrees) / (least - most)).coerceIn(0f, 1f)
+        return Math.round(1f + span * 99f)
+    }
+
+    fun screenDegreesPerSecond(rotation: Int, x: Float, y: Float, z: Float): FloatArray {
+        val sx: Float
+        val sy: Float
+        val sz: Float
+        when (rotation) {
+            1 -> { sx = y; sy = -x; sz = z }
+            2 -> { sx = -x; sy = -y; sz = z }
+            3 -> { sx = -y; sy = x; sz = z }
+            else -> { sx = x; sy = y; sz = z }
+        }
+        val toDeg = (180.0 / Math.PI).toFloat()
+        return floatArrayOf(-sz * toDeg, -sx * toDeg, sy * toDeg)
+    }
+
+    fun mouseStep(
+        x: Float,
+        y: Float,
+        dtSec: Float,
+        remX: Float,
+        remY: Float,
+        speedX: Float = PIXELS_PER_SECOND,
+        speedY: Float = PIXELS_PER_SECOND
+    ): MouseStep {
         val dt = when {
             dtSec.isNaN() || dtSec <= 0f -> 0.016f
             dtSec > 0.1f -> 0.1f
             else -> dtSec
         }
-        val accX = remX + x * PIXELS_PER_SECOND * dt
-        val accY = remY + y * PIXELS_PER_SECOND * dt
+        val accX = remX + x * speedX * dt
+        val accY = remY + y * speedY * dt
         val dx = accX.toInt()
         val dy = accY.toInt()
         return MouseStep(dx, dy, accX - dx, accY - dy)
+    }
+
+    private fun unfoldedYaw(matrix: FloatArray): Float {
+        val yaw = Math.toDegrees(Math.atan2(matrix[1].toDouble(), matrix[4].toDouble())).toFloat()
+        val roll = Math.toDegrees(Math.atan2((-matrix[6]).toDouble(), matrix[8].toDouble())).toFloat()
+        return if (abs(yaw) > 90f && abs(roll) > 90f) wrapDegrees(yaw + 180f) else yaw
+    }
+
+    fun wrapDegrees(delta: Float): Float {
+        var value = delta % 360f
+        if (value > 180f) value -= 360f
+        if (value < -180f) value += 360f
+        return value
+    }
+
+    private fun gravityTilt(neutral: FloatArray, current: FloatArray): FloatArray {
+        val nx = neutral[6]
+        val ny = neutral[7]
+        val nz = neutral[8]
+        val cx = current[6]
+        val cy = current[7]
+        val cz = current[8]
+        val crossX = ny * cz - nz * cy
+        val crossY = nz * cx - nx * cz
+        val crossZ = nx * cy - ny * cx
+        val sinAngle = Math.sqrt((crossX * crossX + crossY * crossY + crossZ * crossZ).toDouble()).toFloat()
+        val cosAngle = (nx * cx + ny * cy + nz * cz).coerceIn(-1f, 1f)
+        if (sinAngle < 1e-4f) return floatArrayOf(0f, 0f)
+        val angle = Math.atan2(sinAngle.toDouble(), cosAngle.toDouble()).toFloat()
+        val pitch = Math.toDegrees((angle * crossX / sinAngle).toDouble()).toFloat()
+        val roll = Math.toDegrees((angle * -crossY / sinAngle).toDouble()).toFloat()
+        return floatArrayOf(pitch, roll)
+    }
+
+    private fun rotationX(angle: Float): FloatArray {
+        val c = Math.cos(angle.toDouble()).toFloat()
+        val s = Math.sin(angle.toDouble()).toFloat()
+        return floatArrayOf(1f, 0f, 0f, 0f, c, -s, 0f, s, c)
+    }
+
+    private fun rotationY(angle: Float): FloatArray {
+        val c = Math.cos(angle.toDouble()).toFloat()
+        val s = Math.sin(angle.toDouble()).toFloat()
+        return floatArrayOf(c, 0f, s, 0f, 1f, 0f, -s, 0f, c)
+    }
+
+    private fun rotationZ(angle: Float): FloatArray {
+        val c = Math.cos(angle.toDouble()).toFloat()
+        val s = Math.sin(angle.toDouble()).toFloat()
+        return floatArrayOf(c, -s, 0f, s, c, 0f, 0f, 0f, 1f)
+    }
+
+    private fun transpose(matrix: FloatArray): FloatArray {
+        return floatArrayOf(
+            matrix[0], matrix[3], matrix[6],
+            matrix[1], matrix[4], matrix[7],
+            matrix[2], matrix[5], matrix[8]
+        )
+    }
+
+    private fun multiply(left: FloatArray, right: FloatArray): FloatArray {
+        val out = FloatArray(9)
+        for (row in 0..2) {
+            for (col in 0..2) {
+                var sum = 0f
+                for (k in 0..2) sum += left[row * 3 + k] * right[k * 3 + col]
+                out[row * 3 + col] = sum
+            }
+        }
+        return out
     }
 }

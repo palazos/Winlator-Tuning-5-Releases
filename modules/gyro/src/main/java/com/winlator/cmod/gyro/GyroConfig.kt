@@ -10,7 +10,9 @@ internal data class GyroNeutral(
     val azimuth: Float,
     val pitch: Float,
     val roll: Float,
-    val rotation: Int
+    val rotation: Int,
+    val matrix: FloatArray? = null,
+    val gravity: FloatArray? = null
 )
 
 internal data class GyroConfig(
@@ -18,8 +20,10 @@ internal data class GyroConfig(
     val mode: String,
     val neutral: GyroNeutral?,
     val deadzone: Float,
-    val holdDegrees: Float,
-    val rateDegrees: Float,
+    val holdDegreesX: Float,
+    val holdDegreesY: Float,
+    val rateDegreesX: Float,
+    val rateDegreesY: Float,
     val leftX: GyroAxis,
     val leftY: GyroAxis,
     val rightX: GyroAxis,
@@ -58,14 +62,28 @@ internal data class GyroConfig(
         json.put("enabled", enabled)
         json.put("mode", mode)
         json.put("deadzone", deadzone.toDouble())
-        json.put("holdDegrees", holdDegrees.toDouble())
-        json.put("rateDegrees", rateDegrees.toDouble())
+        json.put("holdDegreesX", holdDegreesX.toDouble())
+        json.put("holdDegreesY", holdDegreesY.toDouble())
+        json.put("rateDegreesX", rateDegreesX.toDouble())
+        json.put("rateDegreesY", rateDegreesY.toDouble())
         val zero = neutral
         if (zero != null) {
             json.put("neutralAzimuth", zero.azimuth.toDouble())
             json.put("neutralPitch", zero.pitch.toDouble())
             json.put("neutralRoll", zero.roll.toDouble())
             json.put("neutralRotation", zero.rotation)
+            val stored = zero.matrix
+            if (stored != null && stored.size == 9) {
+                val rows = org.json.JSONArray()
+                for (value in stored) rows.put(value.toDouble())
+                json.put("neutralMatrix", rows)
+            }
+            val gravity = zero.gravity
+            if (gravity != null && gravity.size == 3) {
+                val rows = org.json.JSONArray()
+                for (value in gravity) rows.put(value.toDouble())
+                json.put("neutralGravity", rows)
+            }
         }
         json.put("leftX", leftX.toJson())
         json.put("leftY", leftY.toJson())
@@ -84,8 +102,10 @@ internal data class GyroConfig(
             mode = "hold",
             neutral = null,
             deadzone = 0.12f,
-            holdDegrees = 25f,
-            rateDegrees = 120f,
+            holdDegreesX = 25f,
+            holdDegreesY = 25f,
+            rateDegreesX = 120f,
+            rateDegreesY = 120f,
             leftX = NONE,
             leftY = GyroAxis("pitch", false),
             rightX = GyroAxis("roll", false),
@@ -108,7 +128,9 @@ internal data class GyroConfig(
                     json.getDouble("neutralAzimuth").toFloat(),
                     json.getDouble("neutralPitch").toFloat(),
                     json.getDouble("neutralRoll").toFloat(),
-                    json.getInt("neutralRotation")
+                    json.getInt("neutralRotation"),
+                    neutralMatrix(json),
+                    neutralGravity(json)
                 )
             } else {
                 null
@@ -119,8 +141,10 @@ internal data class GyroConfig(
                     mode = json.optString("mode", "hold").ifMode(),
                     neutral = neutral,
                     deadzone = json.optDouble("deadzone", 0.12).toFloat().coerceIn(0f, 0.9f),
-                    holdDegrees = json.optDouble("holdDegrees", 25.0).toFloat().coerceIn(5f, 90f),
-                    rateDegrees = json.optDouble("rateDegrees", 120.0).toFloat().coerceIn(20f, 360f),
+                    holdDegreesX = axisDegrees(json, "holdDegreesX", "holdDegrees", 25.0, 5f, 90f),
+                    holdDegreesY = axisDegrees(json, "holdDegreesY", "holdDegrees", 25.0, 5f, 90f),
+                    rateDegreesX = axisDegrees(json, "rateDegreesX", "rateDegrees", 120.0, 20f, 360f),
+                    rateDegreesY = axisDegrees(json, "rateDegreesY", "rateDegrees", 120.0, 20f, 360f),
                     leftX = parseAxis(json.optJSONObject("leftX")),
                     leftY = parseAxis(json.optJSONObject("leftY")),
                     rightX = parseAxis(json.optJSONObject("rightX")),
@@ -146,8 +170,10 @@ internal data class GyroConfig(
                 mode = json.optString("mode", "hold").ifMode(),
                 neutral = neutral,
                 deadzone = deadzone,
-                holdDegrees = hold,
-                rateDegrees = rate,
+                holdDegreesX = hold,
+                holdDegreesY = hold,
+                rateDegreesX = rate,
+                rateDegreesY = rate,
                 leftX = if (target == "left") x else NONE,
                 leftY = if (target == "left") y else NONE,
                 rightX = if (target == "right") x else NONE,
@@ -155,6 +181,30 @@ internal data class GyroConfig(
                 mouseX = if (target == "mouse") x else NONE,
                 mouseY = if (target == "mouse") y else NONE
             )
+        }
+
+        private fun axisDegrees(
+            json: JSONObject,
+            key: String,
+            shared: String,
+            fallback: Double,
+            min: Float,
+            max: Float
+        ): Float {
+            val value = if (json.has(key)) json.getDouble(key) else json.optDouble(shared, fallback)
+            return value.toFloat().coerceIn(min, max)
+        }
+
+        private fun neutralGravity(json: JSONObject): FloatArray? {
+            val rows = json.optJSONArray("neutralGravity") ?: return null
+            if (rows.length() != 3) return null
+            return FloatArray(3) { rows.getDouble(it).toFloat() }
+        }
+
+        private fun neutralMatrix(json: JSONObject): FloatArray? {
+            val rows = json.optJSONArray("neutralMatrix") ?: return null
+            if (rows.length() != 9) return null
+            return FloatArray(9) { rows.getDouble(it).toFloat() }
         }
 
         private fun parseAxis(json: JSONObject?, fallback: String = "none"): GyroAxis {

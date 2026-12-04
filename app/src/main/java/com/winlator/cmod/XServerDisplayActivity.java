@@ -3236,6 +3236,18 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
 
             @Override
+            public int pointerSpanX() {
+                if (xServer == null || xServer.screenInfo.width <= 0) return 1920;
+                return xServer.screenInfo.width;
+            }
+
+            @Override
+            public int pointerSpanY() {
+                if (xServer == null || xServer.screenInfo.height <= 0) return 1080;
+                return xServer.screenInfo.height;
+            }
+
+            @Override
             public void onStick(float lx, float ly, float rx, float ry) {
                 runOnUiThread(() -> {
                     if (isFinishing() || winHandler == null) return;
@@ -3246,8 +3258,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
             @Override
             public void onMouse(int dx, int dy) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || winHandler == null || (dx == 0 && dy == 0)) return;
-                    winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                    if (isFinishing() || xServer == null || (dx == 0 && dy == 0)) return;
+                    if (xServer.isRelativeMouseMovement()) {
+                        if (winHandler != null) winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                    } else {
+                        // Same path as the on-screen mouse: the delta is not taken from the
+                        // cursor, so vertical aim does not stop at the top or bottom edge.
+                        xServer.injectPointerMoveDelta(dx, dy);
+                    }
                 });
             }
 
@@ -3256,6 +3274,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || winHandler == null) return;
                     winHandler.clearGyroStick();
+                });
+            }
+
+            @Override
+            public void centerPointer() {
+                runOnUiThread(() -> {
+                    if (isFinishing() || xServer == null || xServer.isMouseDisabled()) return;
+                    // Anchor only. An absolute mouse event is delivered as a look delta and
+                    // the following motion no longer matches the tilt.
+                    xServer.injectPointerWarp(xServer.screenInfo.width / 2, xServer.screenInfo.height / 2);
                 });
             }
         });

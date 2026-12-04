@@ -20,6 +20,9 @@
     <string name="gyro_source_yaw">Yaw</string>
     <string name="gyro_invert">Invert</string>
     <string name="gyro_deadzone">Deadzone</string>
+    <string name="gyro_sensitivity">Sensitivity</string>
+    <string name="gyro_sensitivity_x">Sensitivity X</string>
+    <string name="gyro_sensitivity_y">Sensitivity Y</string>
     <string name="gyro_hold_scale">Degrees to full</string>
     <string name="gyro_rate_scale">Degrees per second to full</string>
     <string name="gyro_recalibrate">Recalibrate</string>

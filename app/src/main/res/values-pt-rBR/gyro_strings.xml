@@ -20,6 +20,7 @@
     <string name="gyro_source_yaw">Girar</string>
     <string name="gyro_invert">Inverter</string>
     <string name="gyro_deadzone">Zona morta</string>
+    <string name="gyro_sensitivity">Sensitivity</string>
     <string name="gyro_hold_scale">Graus até o fundo</string>
     <string name="gyro_rate_scale">Graus por segundo até o fundo</string>
     <string name="gyro_recalibrate">Recalibrar</string>

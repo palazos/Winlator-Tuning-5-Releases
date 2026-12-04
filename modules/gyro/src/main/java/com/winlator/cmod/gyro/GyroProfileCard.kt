@@ -35,9 +35,11 @@ internal class GyroProfileCard private constructor(
     private val holdButton: Button
     private val rateButton: Button
     private val deadzoneLabel: TextView
-    private val scaleLabel: TextView
+    private val horizontalLabel: TextView
+    private val verticalLabel: TextView
     private val deadzoneBar: SeekBar
-    private val scaleBar: SeekBar
+    private val horizontalBar: SeekBar
+    private val verticalBar: SeekBar
     init {
         orientation = VERTICAL
         val pad = dp(14)
@@ -75,13 +77,17 @@ internal class GyroProfileCard private constructor(
         addAxisBand("Y", listOf("leftY", "rightY", "mouseY"))
 
         deadzoneLabel = label("")
-        scaleLabel = label("")
+        horizontalLabel = label("")
+        verticalLabel = label("")
         deadzoneBar = seekBar()
-        scaleBar = seekBar()
+        horizontalBar = seekBar()
+        verticalBar = seekBar()
         addView(deadzoneLabel)
         addView(deadzoneBar)
-        addView(scaleLabel)
-        addView(scaleBar)
+        addView(horizontalLabel)
+        addView(horizontalBar)
+        addView(verticalLabel)
+        addView(verticalBar)
 
         val recalibrate = Button(context).apply {
             text = context.gyroString("gyro_recalibrate")
@@ -117,23 +123,8 @@ internal class GyroProfileCard private constructor(
                 if (!binding) callbacks.onChanged(config)
             }
         })
-        scaleBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser || binding) return
-                config = if (config.rate) {
-                    config.copy(rateDegrees = progress + 20f)
-                } else {
-                    config.copy(holdDegrees = progress + 5f)
-                }
-                refreshLabels()
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                if (!binding) callbacks.onChanged(config)
-            }
-        })
+        horizontalBar.setOnSeekBarChangeListener(scaleListener(vertical = false))
+        verticalBar.setOnSeekBarChangeListener(scaleListener(vertical = true))
         refreshLabels()
     }
 
@@ -253,24 +244,46 @@ internal class GyroProfileCard private constructor(
         )
     }
 
-    private fun showScale() {
-        if (config.rate) {
-            scaleBar.max = 340
-            scaleBar.progress = (config.rateDegrees - 20f).toInt().coerceIn(0, 340)
-        } else {
-            scaleBar.max = 85
-            scaleBar.progress = (config.holdDegrees - 5f).toInt().coerceIn(0, 85)
+    private fun scaleListener(vertical: Boolean): SeekBar.OnSeekBarChangeListener {
+        return object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || binding) return
+                config = if (config.rate) {
+                    val degrees = 360f - progress
+                    if (vertical) config.copy(rateDegreesY = degrees) else config.copy(rateDegreesX = degrees)
+                } else {
+                    val degrees = 90f - progress
+                    if (vertical) config.copy(holdDegreesY = degrees) else config.copy(holdDegreesX = degrees)
+                }
+                refreshLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (!binding) callbacks.onChanged(config)
+            }
         }
+    }
+
+    private fun showScale() {
+        val max = if (config.rate) 340 else 85
+        val full = if (config.rate) 360f else 90f
+        horizontalBar.max = max
+        verticalBar.max = max
+        val horizontal = if (config.rate) config.rateDegreesX else config.holdDegreesX
+        val vertical = if (config.rate) config.rateDegreesY else config.holdDegreesY
+        horizontalBar.progress = (full - horizontal).toInt().coerceIn(0, max)
+        verticalBar.progress = (full - vertical).toInt().coerceIn(0, max)
         refreshLabels()
     }
 
     private fun refreshLabels() {
         deadzoneLabel.text = "${context.gyroString("gyro_deadzone")} ${(config.deadzone * 100f).toInt()}%"
-        scaleLabel.text = if (config.rate) {
-            "${context.gyroString("gyro_rate_scale")} ${config.rateDegrees.toInt()}"
-        } else {
-            "${context.gyroString("gyro_hold_scale")} ${config.holdDegrees.toInt()}"
-        }
+        val horizontal = if (config.rate) config.rateDegreesX else config.holdDegreesX
+        val vertical = if (config.rate) config.rateDegreesY else config.holdDegreesY
+        horizontalLabel.text = "Sensitivity X ${GyroMath.sensitivity(config.rate, horizontal)}"
+        verticalLabel.text = "Sensitivity Y ${GyroMath.sensitivity(config.rate, vertical)}"
     }
 
     private fun row(): LinearLayout {
