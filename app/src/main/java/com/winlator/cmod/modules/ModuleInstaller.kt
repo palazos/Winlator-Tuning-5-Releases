@@ -8,6 +8,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 sealed class ModuleInstallResult {
@@ -49,6 +50,10 @@ object ModuleInstaller {
             if (!downloadRelease(entry, zip) || !zip.isFile) {
                 return ModuleInstallResult.Err("Could not download the module package.")
             }
+            val packaged = manifestFromZip(zip)
+                ?: return ModuleInstallResult.Err("Package is missing module.json.")
+            val tooNew = productVersionError(app, packaged)
+            if (tooNew != null) return ModuleInstallResult.Err(tooNew)
             if (replace) releaseRuntime(app, moduleId)
             return installFromZip(app, moduleId, zip)
         } finally {
@@ -174,6 +179,11 @@ object ModuleInstaller {
             target.deleteRecursively()
             return ModuleInstallResult.Err("Module id mismatch (${manifest.moduleId}).")
         }
+        val tooNew = productVersionError(context, manifest)
+        if (tooNew != null) {
+            target.deleteRecursively()
+            return ModuleInstallResult.Err(tooNew)
+        }
         val missing = ModuleDependencies.missing(context, moduleId, manifest.requires)
         if (missing.isNotEmpty()) {
             target.deleteRecursively()
@@ -207,6 +217,25 @@ object ModuleInstaller {
         }
         Log.i(TAG, "Installed module $moduleId ${manifest.version}")
         return ModuleInstallResult.Ok(manifest)
+    }
+
+    private fun manifestFromZip(zip: File): ModuleManifest? {
+        return runCatching {
+            ZipFile(zip).use { archive ->
+                val entry = archive.getEntry("module.json") ?: return null
+                val text = archive.getInputStream(entry).bufferedReader().use { it.readText() }
+                ModuleManifest.parse(JSONObject(text))
+            }
+        }.getOrNull()
+    }
+
+    /** Refuse a package that needs a newer app than the one running. */
+    private fun productVersionError(context: Context, manifest: ModuleManifest): String? {
+        val required = manifest.minProductVersion
+        if (required <= 0) return null
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        if (required <= installed) return null
+        return "This module needs app version $required. This app is version $installed."
     }
 
     private fun downloadRelease(entry: CatalogEntry, dest: File): Boolean {
