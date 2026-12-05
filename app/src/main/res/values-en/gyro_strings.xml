@@ -27,4 +27,27 @@
     <string name="gyro_rate_scale">Degrees per second to full</string>
     <string name="gyro_recalibrate">Recalibrate</string>
     <string name="gyro_recalibrated">Recalibrated</string>
+    <string name="gyro_recommend_orientation">Horizontal orientation recommended.</string>
+    <string name="gyro_recommend_fps">FPS (Mouse)</string>
+    <string name="gyro_recommend_fps_x">X = Yaw</string>
+    <string name="gyro_recommend_fps_y">Y = Pitch</string>
+    <string name="gyro_recommend_race">Race games (Analog)</string>
+    <string name="gyro_recommend_race_x">X = Roll</string>
+    <string name="gyro_recommend_race_y">Y = Pitch</string>
+    <string name="gyro_recommend_change">You can change them however you want.</string>
+    <string name="gyro_curve">Curve</string>
+    <string name="gyro_calibrate">Calibrate Sticks</string>
+    <string name="gyro_cal_use">Use this position</string>
+    <string name="gyro_cal_need_stick">Assign a stick axis first.</string>
+    <string name="gyro_cal_center">Hold the phone in your playing position, then tap Use this position.</string>
+    <string name="gyro_cal_roll_pos">Lower the right side to where the stick should be full, then tap Use this position.</string>
+    <string name="gyro_cal_roll_neg">Lower the left side to where the stick should be full, then tap Use this position.</string>
+    <string name="gyro_cal_pitch_pos">Lower the top edge to where the stick should be full, then tap Use this position.</string>
+    <string name="gyro_cal_pitch_neg">Lift the top edge to where the stick should be full, then tap Use this position.</string>
+    <string name="gyro_cal_yaw_pos">Push the right side away to where the stick should be full, then tap Use this position.</string>
+    <string name="gyro_cal_yaw_neg">Push the left side away to where the stick should be full, then tap Use this position.</string>
+    <string name="gyro_cal_hold">Hold still.</string>
+    <string name="gyro_cal_hold_still">Hold still</string>
+    <string name="gyro_cal_wait">Waiting</string>
+    <string name="gyro_cal_small">Move a little further in that direction, then try again.</string>
 </resources>

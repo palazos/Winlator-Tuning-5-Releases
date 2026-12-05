@@ -11,7 +11,7 @@ import android.view.Surface
 import kotlin.math.abs
 
 internal interface GyroListener {
-    /** Yaw, pitch, roll in degrees. Landscape: yaw twists flat, pitch lifts the top, roll lifts a side. */
+    /** Yaw, pitch, roll in degrees. Landscape: yaw twists flat, pitch lowers the top, roll lowers the right side. */
     fun onHold(degrees: FloatArray, dtSec: Float)
     /** How fast that tilt is changing, in degrees per second. */
     fun onRate(degreesPerSec: FloatArray, dtSec: Float)

@@ -23,6 +23,7 @@ internal class GyroRuntime(context: Context) {
     private var holdX = 0f
     private var holdY = 0f
     private var holdAdopt = false
+    private var stickSmooth: FloatArray? = null
 
     private val listener = object : GyroListener {
         override fun onHold(degrees: FloatArray, dtSec: Float) {
@@ -51,17 +52,22 @@ internal class GyroRuntime(context: Context) {
         this.config = config
         val session = host ?: return
         if (config.enabled) {
-            if (!previous.enabled) sensors.setNeutral(config.neutral)
+            if (!previous.enabled || neutralChanged(previous.neutral, config.neutral)) {
+                sensors.setNeutral(config.neutral)
+                stickSmooth = null
+            }
             if (previous.rate != config.rate) {
                 epoch++
                 remX = 0f
                 remY = 0f
+                stickSmooth = null
                 if (!config.rate) holdAdopt = true
             }
             sensors.ensureStarted(listener) { session.displayRotation() }
             if (previous.drivesStick() && !config.drivesStick()) session.clearStick()
         } else if (previous.enabled) {
             epoch++
+            stickSmooth = null
             sensors.stop()
             session.clearStick()
         }
@@ -82,6 +88,7 @@ internal class GyroRuntime(context: Context) {
                 holdX = 0f
                 holdY = 0f
                 holdAdopt = false
+                stickSmooth = null
                 if (updated.drivesMouse()) host?.centerPointer()
             }
             onNeutral(neutral)
@@ -108,6 +115,7 @@ internal class GyroRuntime(context: Context) {
         host = null
         profileId = 0
         config = GyroConfig.DEFAULT
+        stickSmooth = null
         refreshButton(false)
     }
 
@@ -134,25 +142,41 @@ internal class GyroRuntime(context: Context) {
         val current = config
         val session = host ?: return
         if (!current.enabled || current.rate != rate) return
-        fun output(axis: GyroAxis, vertical: Boolean): Float {
-            val scale = if (rate) {
+        fun output(axis: GyroAxis, vertical: Boolean, curve: Float, angles: FloatArray, ranged: Boolean): Float {
+            val fallback = if (rate) {
                 if (vertical) current.rateDegreesY else current.rateDegreesX
             } else {
                 if (vertical) current.holdDegreesY else current.holdDegreesX
             }
-            return GyroMath.axisOutput(sample, axis.source, axis.invert, scale, current.deadzone)
+            val raw = when (axis.source) {
+                "yaw" -> angles[0]
+                "pitch" -> angles[1]
+                "roll" -> angles[2]
+                else -> 0f
+            }
+            val scale = if (ranged && !rate) current.stickFullLock(axis.source, raw, fallback) else fallback
+            return GyroMath.axisOutput(angles, axis.source, axis.invert, scale, current.deadzone, curve)
         }
         if (current.drivesStick()) {
+            val angles = if (rate) {
+                stickSmooth = null
+                sample
+            } else {
+                smoothStick(sample, dtSec)
+            }
+            val curve = if (rate) 1f else current.stickCurve
             session.onStick(
-                output(current.leftX, false),
-                output(current.leftY, true),
-                output(current.rightX, false),
-                output(current.rightY, true)
+                output(current.leftX, false, curve, angles, true),
+                output(current.leftY, true, curve, angles, true),
+                output(current.rightX, false, curve, angles, true),
+                output(current.rightY, true, curve, angles, true)
             )
+        } else {
+            stickSmooth = null
         }
         if (current.drivesMouse()) {
-            val x = output(current.mouseX, false)
-            val y = output(current.mouseY, true)
+            val x = output(current.mouseX, false, 1f, sample, false)
+            val y = output(current.mouseY, true, 1f, sample, false)
             val spanX = session.pointerSpanX().coerceAtLeast(1) / 2f
             val spanY = session.pointerSpanY().coerceAtLeast(1) / 2f
             if (rate) {
@@ -164,6 +188,30 @@ internal class GyroRuntime(context: Context) {
                 publishHoldMouse(session, x * spanX, y * spanY)
             }
         }
+    }
+
+    private fun neutralChanged(previous: GyroNeutral?, next: GyroNeutral?): Boolean {
+        val before = previous?.gravity
+        val after = next?.gravity
+        if (before == null || after == null || before.size != 3 || after.size != 3) {
+            return before != null || after != null
+        }
+        if (previous.rotation != next.rotation) return true
+        return before.indices.any { kotlin.math.abs(before[it] - after[it]) > 0.002f }
+    }
+
+    private fun smoothStick(sample: FloatArray, dtSec: Float): FloatArray {
+        val previous = stickSmooth
+        if (previous == null || previous.size != sample.size) {
+            val start = sample.copyOf()
+            stickSmooth = start
+            return start
+        }
+        val next = FloatArray(sample.size) { index ->
+            GyroMath.smoothAngle(previous[index], sample[index], dtSec)
+        }
+        stickSmooth = next
+        return next
     }
 
     private fun publishHoldMouse(session: GyroSessionHost, targetX: Float, targetY: Float) {

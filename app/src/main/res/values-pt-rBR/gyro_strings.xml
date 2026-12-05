@@ -25,4 +25,27 @@
     <string name="gyro_rate_scale">Graus por segundo até o fundo</string>
     <string name="gyro_recalibrate">Recalibrar</string>
     <string name="gyro_recalibrated">Recalibrado</string>
+    <string name="gyro_recommend_orientation">Orientação horizontal recomendada.</string>
+    <string name="gyro_recommend_fps">FPS (Mouse)</string>
+    <string name="gyro_recommend_fps_x">X = Girar</string>
+    <string name="gyro_recommend_fps_y">Y = Inclinar à frente</string>
+    <string name="gyro_recommend_race">Jogos de corrida (Analógico)</string>
+    <string name="gyro_recommend_race_x">X = Inclinar aos lados</string>
+    <string name="gyro_recommend_race_y">Y = Inclinar à frente</string>
+    <string name="gyro_recommend_change">Você pode mudá-las como quiser.</string>
+    <string name="gyro_curve">Curva</string>
+    <string name="gyro_calibrate">Calibrar os analógicos</string>
+    <string name="gyro_cal_use">Usar esta posição</string>
+    <string name="gyro_cal_need_stick">Escolha um eixo do analógico primeiro.</string>
+    <string name="gyro_cal_center">Segure o telefone na posição de jogo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_roll_pos">Abaixe o lado direito até onde o analógico deve ir a fundo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_roll_neg">Abaixe o lado esquerdo até onde o analógico deve ir a fundo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_pitch_pos">Abaixe a borda de cima até onde o analógico deve ir a fundo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_pitch_neg">Levante a borda de cima até onde o analógico deve ir a fundo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_yaw_pos">Empurre o lado direito para o fundo até onde o analógico deve ir a fundo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_yaw_neg">Empurre o lado esquerdo para o fundo até onde o analógico deve ir a fundo e toque em Usar esta posição.</string>
+    <string name="gyro_cal_hold">Fique parado.</string>
+    <string name="gyro_cal_hold_still">Fique parado</string>
+    <string name="gyro_cal_wait">Aguardando</string>
+    <string name="gyro_cal_small">Mova um pouco mais nessa direção e tente de novo.</string>
 </resources>

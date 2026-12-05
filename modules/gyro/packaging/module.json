@@ -1,6 +1,6 @@
 {
   "moduleId": "gyro",
-  "version": "0.1.18",
+  "version": "0.1.26",
   "minProductVersion": 23,
   "displayName": "Gyroscope Controls",
   "description": "Moves stick axes and the mouse with the phone's tilt. Each axis picks its own tilt, so the left stick, the right stick, and the mouse can be used together. Hold or Rate, deadzone, and the angle to full deflection are shared. Recalibrate from Input Controls or from the in-game Input panel. Imported and exported profiles do not include these settings.",

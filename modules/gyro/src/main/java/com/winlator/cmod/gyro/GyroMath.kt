@@ -1,12 +1,23 @@
 package com.winlator.cmod.gyro
 
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 internal data class MouseStep(val dx: Int, val dy: Int, val remX: Float, val remY: Float)
 
 /** Tilt and rate mapped to a stick or to pointer motion. No Android types. */
 internal object GyroMath {
     const val PIXELS_PER_SECOND = 700f
+
+    /** Hold sticks only. 1.4 softens a small tilt and still reaches full lock. */
+    const val HOLD_STICK_CURVE = 1.4f
+    const val CURVE_MIN = 0.5f
+    const val CURVE_MAX = 3.0f
+    /** Averages Hold stick angles before the deadzone and the curve. */
+    const val HOLD_STICK_SMOOTH_SEC = 0.05f
+    /** A shorter pose is treated as unset and the sensitivity slider is used. */
+    const val MIN_LOCK_DEGREES = 5f
 
     fun wrapRadians(delta: Float): Float {
         val turn = (Math.PI * 2.0).toFloat()
@@ -23,7 +34,8 @@ internal object GyroMath {
         source: String,
         invert: Boolean,
         scale: Float,
-        deadzone: Float
+        deadzone: Float,
+        curve: Float = 1f
     ): Float {
         val raw = when (source) {
             "yaw" -> sample[0]
@@ -38,7 +50,88 @@ internal object GyroMath {
         val magnitude = abs(value)
         if (magnitude <= zone) return 0f
         val shaped = ((magnitude - zone) / (1f - zone)).coerceIn(0f, 1f)
-        return if (value < 0f) -shaped else shaped
+        val exponent = curve.coerceIn(CURVE_MIN, CURVE_MAX)
+        val curved = if (abs(exponent - 1f) <= 0.001f) {
+            shaped
+        } else {
+            shaped.toDouble().pow(exponent.toDouble()).toFloat()
+        }
+        return if (value < 0f) -curved else curved
+    }
+
+    /** 0 is the calm end (3.0). The last step is the lively end (0.5). */
+    fun curveSteps(): Int = ((CURVE_MAX - CURVE_MIN) / 0.1f).roundToInt()
+
+    fun curveAt(progress: Int): Float {
+        val tenths = (30 - progress).coerceIn(5, 30)
+        return tenths / 10f
+    }
+
+    fun curveProgress(curve: Float): Int {
+        val tenths = (curve * 10f).roundToInt().coerceIn(5, 30)
+        return 30 - tenths
+    }
+
+    fun curveText(curve: Float): String {
+        val tenths = (curve * 10f).roundToInt().coerceIn(5, 30)
+        return "${tenths / 10}.${tenths % 10}"
+    }
+
+    fun fullLock(positive: Float, negative: Float, raw: Float, fallback: Float): Float {
+        val chosen = if (raw >= 0f) positive else negative
+        return if (chosen >= MIN_LOCK_DEGREES) chosen else fallback
+    }
+
+    /** Stick sources in a stable order. [axes] are the assigned source names. */
+    fun calibrationSources(axes: List<String>): List<String> {
+        val present = axes.toSet()
+        return listOf("roll", "pitch", "yaw").filter { it in present }
+    }
+
+    fun calibrationSteps(sources: List<String>): List<String> {
+        val steps = ArrayList<String>()
+        steps.add("center")
+        for (source in sources) {
+            steps.add("$source+")
+            steps.add("$source-")
+        }
+        return steps
+    }
+
+    /** Mean of the samples on the requested side. Null when the pose is too small or on the other side. */
+    fun meanMatchingSign(values: List<Float>, positive: Boolean): Float? {
+        val picked = values.filter { if (positive) it >= 1f else it <= -1f }
+        if (picked.size < 4) return null
+        val magnitude = abs(picked.sum() / picked.size)
+        if (magnitude < MIN_LOCK_DEGREES) return null
+        return magnitude.coerceAtMost(90f)
+    }
+
+    fun averageGravity(samples: List<FloatArray>): FloatArray? {
+        if (samples.size < 4) return null
+        var x = 0f
+        var y = 0f
+        var z = 0f
+        for (sample in samples) {
+            if (sample.size < 3) return null
+            x += sample[0]
+            y += sample[1]
+            z += sample[2]
+        }
+        val mag = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+        if (mag < 1e-3f) return null
+        return floatArrayOf(x / mag, y / mag, z / mag)
+    }
+
+    /** Shortest-path blend. [tauSec] is the smoothing time. */
+    fun smoothAngle(previous: Float, sample: Float, dtSec: Float, tauSec: Float = HOLD_STICK_SMOOTH_SEC): Float {
+        val dt = when {
+            dtSec.isNaN() || dtSec <= 0f -> 0.02f
+            dtSec > 0.1f -> 0.1f
+            else -> dtSec
+        }
+        val alpha = dt / (dt + tauSec)
+        return wrapDegrees(previous + alpha * wrapDegrees(sample - previous))
     }
 
     /**
@@ -83,9 +176,9 @@ internal object GyroMath {
      */
     /**
      * Landscape, long side left to right. [neutral] and [current] are unit
-     * up-vectors in screen axes. Pitch lifts the top edge (around the long
-     * side). Roll lifts the left or right edge. The flat twist is yaw and is
-     * not in these vectors.
+     * up-vectors in screen axes. Pitch lowers the top edge. Roll lowers the
+     * right side, so a steering tilt moves the stick that way. The flat twist
+     * is yaw and is not in these vectors.
      */
     fun tiltFromGravity(neutral: FloatArray, current: FloatArray): FloatArray {
         val crossX = neutral[1] * current[2] - neutral[2] * current[1]
@@ -97,7 +190,7 @@ internal object GyroMath {
         val angle = Math.atan2(sinAngle.toDouble(), cosAngle.toDouble())
         val toDeg = (180.0 / Math.PI)
         val pitch = (toDeg * angle * (-crossX / sinAngle)).toFloat()
-        val roll = (toDeg * angle * (-crossY / sinAngle)).toFloat()
+        val roll = (toDeg * angle * (crossY / sinAngle)).toFloat()
         return floatArrayOf(0f, pitch, roll)
     }
 
@@ -203,7 +296,7 @@ internal object GyroMath {
         if (sinAngle < 1e-4f) return floatArrayOf(0f, 0f)
         val angle = Math.atan2(sinAngle.toDouble(), cosAngle.toDouble()).toFloat()
         val pitch = Math.toDegrees((angle * crossX / sinAngle).toDouble()).toFloat()
-        val roll = Math.toDegrees((angle * -crossY / sinAngle).toDouble()).toFloat()
+        val roll = Math.toDegrees((angle * crossY / sinAngle).toDouble()).toFloat()
         return floatArrayOf(pitch, roll)
     }
 

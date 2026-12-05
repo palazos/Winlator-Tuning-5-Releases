@@ -3,6 +3,7 @@ package com.winlator.cmod.gyro
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.roundToInt
 
 internal data class GyroAxis(val source: String, val invert: Boolean)
 
@@ -24,6 +25,13 @@ internal data class GyroConfig(
     val holdDegreesY: Float,
     val rateDegreesX: Float,
     val rateDegreesY: Float,
+    val stickCurve: Float,
+    val rollPositive: Float = 0f,
+    val rollNegative: Float = 0f,
+    val pitchPositive: Float = 0f,
+    val pitchNegative: Float = 0f,
+    val yawPositive: Float = 0f,
+    val yawNegative: Float = 0f,
     val leftX: GyroAxis,
     val leftY: GyroAxis,
     val rightX: GyroAxis,
@@ -36,6 +44,31 @@ internal data class GyroConfig(
     fun drivesStick(): Boolean = listOf(leftX, leftY, rightX, rightY).any { it.source != "none" }
 
     fun drivesMouse(): Boolean = mouseX.source != "none" || mouseY.source != "none"
+
+    fun stickSources(): List<String> {
+        return GyroMath.calibrationSources(listOf(leftX.source, leftY.source, rightX.source, rightY.source))
+    }
+
+    fun stickFullLock(source: String, raw: Float, fallback: Float): Float {
+        val positive: Float
+        val negative: Float
+        when (source) {
+            "roll" -> { positive = rollPositive; negative = rollNegative }
+            "pitch" -> { positive = pitchPositive; negative = pitchNegative }
+            "yaw" -> { positive = yawPositive; negative = yawNegative }
+            else -> return fallback
+        }
+        return GyroMath.fullLock(positive, negative, raw, fallback)
+    }
+
+    fun withRange(source: String, positive: Boolean, degrees: Float): GyroConfig {
+        return when (source) {
+            "roll" -> if (positive) copy(rollPositive = degrees) else copy(rollNegative = degrees)
+            "pitch" -> if (positive) copy(pitchPositive = degrees) else copy(pitchNegative = degrees)
+            "yaw" -> if (positive) copy(yawPositive = degrees) else copy(yawNegative = degrees)
+            else -> this
+        }
+    }
 
     fun axis(id: String): GyroAxis = when (id) {
         "leftX" -> leftX
@@ -66,6 +99,13 @@ internal data class GyroConfig(
         json.put("holdDegreesY", holdDegreesY.toDouble())
         json.put("rateDegreesX", rateDegreesX.toDouble())
         json.put("rateDegreesY", rateDegreesY.toDouble())
+        json.put("stickCurve", stickCurve.toDouble())
+        json.put("rollPositive", rollPositive.toDouble())
+        json.put("rollNegative", rollNegative.toDouble())
+        json.put("pitchPositive", pitchPositive.toDouble())
+        json.put("pitchNegative", pitchNegative.toDouble())
+        json.put("yawPositive", yawPositive.toDouble())
+        json.put("yawNegative", yawNegative.toDouble())
         val zero = neutral
         if (zero != null) {
             json.put("neutralAzimuth", zero.azimuth.toDouble())
@@ -106,6 +146,7 @@ internal data class GyroConfig(
             holdDegreesY = 25f,
             rateDegreesX = 120f,
             rateDegreesY = 120f,
+            stickCurve = GyroMath.HOLD_STICK_CURVE,
             leftX = NONE,
             leftY = GyroAxis("pitch", false),
             rightX = GyroAxis("roll", false),
@@ -145,6 +186,13 @@ internal data class GyroConfig(
                     holdDegreesY = axisDegrees(json, "holdDegreesY", "holdDegrees", 25.0, 5f, 90f),
                     rateDegreesX = axisDegrees(json, "rateDegreesX", "rateDegrees", 120.0, 20f, 360f),
                     rateDegreesY = axisDegrees(json, "rateDegreesY", "rateDegrees", 120.0, 20f, 360f),
+                    stickCurve = stickCurve(json),
+                    rollPositive = rangeEnd(json, "rollPositive"),
+                    rollNegative = rangeEnd(json, "rollNegative"),
+                    pitchPositive = rangeEnd(json, "pitchPositive"),
+                    pitchNegative = rangeEnd(json, "pitchNegative"),
+                    yawPositive = rangeEnd(json, "yawPositive"),
+                    yawNegative = rangeEnd(json, "yawNegative"),
                     leftX = parseAxis(json.optJSONObject("leftX")),
                     leftY = parseAxis(json.optJSONObject("leftY")),
                     rightX = parseAxis(json.optJSONObject("rightX")),
@@ -174,6 +222,7 @@ internal data class GyroConfig(
                 holdDegreesY = hold,
                 rateDegreesX = rate,
                 rateDegreesY = rate,
+                stickCurve = stickCurve(json),
                 leftX = if (target == "left") x else NONE,
                 leftY = if (target == "left") y else NONE,
                 rightX = if (target == "right") x else NONE,
@@ -181,6 +230,17 @@ internal data class GyroConfig(
                 mouseX = if (target == "mouse") x else NONE,
                 mouseY = if (target == "mouse") y else NONE
             )
+        }
+
+        private fun rangeEnd(json: JSONObject, key: String): Float {
+            return json.optDouble(key, 0.0).toFloat().coerceIn(0f, 90f)
+        }
+
+        private fun stickCurve(json: JSONObject): Float {
+            val tenths = (json.optDouble("stickCurve", GyroMath.HOLD_STICK_CURVE.toDouble()) * 10.0)
+                .roundToInt()
+                .coerceIn(5, 30)
+            return tenths / 10f
         }
 
         private fun axisDegrees(
