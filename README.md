@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/tuning-icon.png" alt="Winlator Tuning" width="160">
+</p>
+
 # Winlator Tuning
 
 # Modulated Winlator with Quality of Life Features and LAN Play.
