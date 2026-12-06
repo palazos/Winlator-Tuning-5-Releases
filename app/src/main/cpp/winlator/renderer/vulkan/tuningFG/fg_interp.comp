@@ -300,10 +300,15 @@ void main() {
     // stroke. A correct pan differs from the keyframe but matches the shift,
     // so it stops at the first read. Bilinear, so a sub-pixel vector does not
     // look like a miss the way a nearest sample does.
+    // Low and Medium share a coarser field, so the same HUD or sprite miss is
+    // smaller than on High. A slightly lower stroke catches it. The extra read
+    // still runs only after that miss, and a pan that matches the vector stops
+    // at the first sample.
+    float stroke = pc.mode < 2 ? 0.18 : kStroke;
     float awayP = maxc(abs(p - hold));
     float awayC = maxc(abs(c - hold));
-    bool pFar = awayP > kStroke;
-    bool cFar = awayC > kStroke;
+    bool pFar = awayP > stroke;
+    bool cFar = awayC > stroke;
     // Both warps missed this pixel. They used to be checked only when they
     // agreed, so a 2D sprite or HUD whose two copies differ kept the nearer
     // one and the mark was drawn again along the pan. A real edge still
@@ -312,8 +317,8 @@ void main() {
         vec2 back = uv - vuv;
         float gap = inside(back) ? maxc(abs(c0 - textureLod(prevTex, back, 0.0).rgb)) : 0.0;
         vec2 fwd = uv + vuv;
-        float rev = gap > kStroke && inside(fwd) ? maxc(abs(p0 - textureLod(curTex, fwd, 0.0).rgb)) : 0.0;
-        if (gap > kStroke && rev > kStroke) {
+        float rev = gap > stroke && inside(fwd) ? maxc(abs(p0 - textureLod(curTex, fwd, 0.0).rgb)) : 0.0;
+        if (gap > stroke && rev > stroke) {
             rgb = hold;
             fixedInk = vec3(0.0);
         }
@@ -324,7 +329,7 @@ void main() {
         float gap = inside(src) && inside(back)
             ? maxc(abs(textureLod(curTex, src, 0.0).rgb - textureLod(prevTex, back, 0.0).rgb))
             : 0.0;
-        if (gap > kStroke) {
+        if (gap > stroke) {
             rgb = pFar ? c : p;
             fixedInk = vec3(0.0);
         }
