@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstring>
 #include <stdexcept>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 #include "fg_down_comp.h"
@@ -374,6 +376,11 @@ struct FrameGenState {
     Clock::time_point dynTail{};
     bool   haveDynTail = false;
     int    dynDiv = 1;  // output vsync every dynDiv panel refreshes
+    // Dynamic VSYNC: real frames per second. 0 until the output is short of
+    // the panel. Then it steps down by one, and back up when the panel is full.
+    // It stays above Fixed's cap, so Dynamic keeps more real frames.
+    int    dynRealCap = 0;
+    int    dynCapHigh = 0;
     // Numeric target only. Carries the vsync overshoot so the average rate
     // meets the target when it does not divide the panel.
     double outCarry = 0;
@@ -394,6 +401,7 @@ struct FrameGenState {
     void updateStill(double res, bool cut);
     void setUncapped(bool on);
     void publishSourceCap();
+    void adjustDynamicCap(float outFps);
     double gpuMsEma = 0.0, interpMsEma = 0.0;
     double stageMs[kStamps - 1] = {};  // pyramid, motion + scene cut, select, interp + copies
     bool   overloaded = false;
@@ -422,6 +430,34 @@ struct FrameGenState {
         std::vector<PendingAHB> pendingAHB;
         std::vector<PendingTex> pendingTex;
     };
+
+    // Frames for the refreshes this Draw cannot acquire. This device dequeues
+    // one image at a time, so dueLoop presents them one per vsync, full
+    // quality. A frame that misses its vsync is dropped.
+    std::mutex presentMu;
+    bool sideAcquiring = false;
+    std::mutex dueMu;
+    std::condition_variable dueCv;
+    std::thread dueTh;
+    bool dueStop = false;
+    static constexpr int kDueQ = 4;
+    struct DueItem {
+        VkDescriptorSet ds = VK_NULL_HANDLE;
+        int img = -1;
+        FrameBuild fb{};
+        // Applied only after this image is actually queued. Noting it earlier
+        // lets dynTrim drop a real frame the screen never showed.
+        bool commit = false;
+        int commitFi = 1;
+        int commitRaw = -1;
+        Clock::time_point commitX{};
+        Clock::time_point commitV{};
+    };
+    DueItem dueQ[kDueQ]{};
+    int dueN = 0;
+    Clock::time_point dueDeadline{};
+    VulkanRendererContext* dueCtx = nullptr;
+    VkFence pacedFence = VK_NULL_HANDLE;
 
     // ---- lifecycle ----
     bool loadFunctions(VulkanRendererContext* c);
@@ -479,6 +515,16 @@ struct FrameGenState {
     void collectInterpTime(VulkanRendererContext* c, int img);
     void submitAnalysis(VulkanRendererContext* c, int slot, int prev);
     void submitInterp(VulkanRendererContext* c, int prev, int cur, float t, int img);
+    void armDue(VulkanRendererContext* c, VkDescriptorSet ds, const FrameBuild& fb, int img,
+                Clock::time_point deadline, bool commit = false, int commitFi = 1,
+                int commitRaw = -1, Clock::time_point commitX = {},
+                Clock::time_point commitV = {});
+    void commitShown(Clock::time_point x, int fi, int rawSlot, Clock::time_point v);
+    bool dueHolds(int img);
+    void clearDue();
+    void dueLoop();
+    void startDue();
+    void stopDue();
     bool renderDynamic(VulkanRendererContext* c, const FrameBuild& fb, int slot,
                        Clock::time_point arrival, bool newContent, bool dupFrame, bool gap);
     // What one vsync shows: content time x on the playout, and either the real
@@ -1321,10 +1367,12 @@ bool FrameGenState::activate(VulkanRendererContext* c) {
     latencyEma = 0.0;
     haveFieldPrev = false;
     active = true;
+    startDue();
     return true;
 }
 
 void FrameGenState::deactivate(VulkanRendererContext* c) {
+    stopDue();
     if (!active && !scenePass) return;
     c->vk_.DeviceWaitIdle(c->device);
     {
@@ -1591,12 +1639,55 @@ void FrameGenState::publishSourceCap() {
             const float hz = targetHz.load(std::memory_order_relaxed);
             cap = std::max(1, (int)std::lround(hz > 1.f ? hz / (float)mult : 60.f / (float)mult));
         } else if (m == 1) {
-            // A chosen target caps the game there. VSYNC leaves it uncapped.
+            // A chosen target caps the game there. VSYNC steps the real rate
+            // down by one frame at a time, only while the panel is not full.
             const float fps = targetFps();
             if (fps > 1.f) cap = (int)std::lround(fps);
+            else if (kApplied == 1 && dynRealCap > 0) cap = dynRealCap;
         }
     }
     gSourceCap.store(cap, std::memory_order_relaxed);
+}
+
+void FrameGenState::adjustDynamicCap(float outFps) {
+    if (mode.load() != 1 || targetFps() > 1.f || kApplied != 1) {
+        if (dynRealCap != 0 || dynCapHigh != 0) {
+            dynRealCap = 0;
+            dynCapHigh = 0;
+            publishSourceCap();
+        }
+        return;
+    }
+    const float hz = std::max(10.f, targetHz.load());
+    const int fixedCap = std::max(1, (int)std::lround(
+        hz / (float)std::max(2, multiplier.load())));
+    const int src = intervalMs > 1.0 ? (int)std::lround(1000.0 / intervalMs) : (int)std::lround(hz);
+    // One more real frame than Fixed. A slow sample must not pull this down
+    // to Fixed's own cap, or the step stops at half rate with nothing generated.
+    const int floorCap = fixedCap + 1;
+    const int ceiling = std::max(floorCap, (int)std::lround(hz) - 1);
+    if (dynRealCap <= 0) {
+        // First step only spaces the frames the game is already producing.
+        // The next window drops one real frame if the panel is still short.
+        dynRealCap = std::clamp(src, floorCap, ceiling);
+        dynCapHigh = 0;
+        publishSourceCap();
+        return;
+    }
+    const double vsync = vsyncPeriodMs();
+    if (outFps < hz - 3.f) {
+        dynCapHigh = 0;
+        if (dynRealCap > floorCap) --dynRealCap;
+    } else if (outFps >= hz - 1.f && dynRealCap < ceiling &&
+               1000.0 / (double)(dynRealCap + 1) >= vsync * 1.75) {
+        if (++dynCapHigh >= 3) {
+            ++dynRealCap;
+            dynCapHigh = 0;
+        }
+    } else {
+        dynCapHigh = 0;
+    }
+    publishSourceCap();
 }
 
 void FrameGenState::setUncapped(bool on) {
@@ -1711,10 +1802,131 @@ void FrameGenState::submitInterp(VulkanRendererContext* c, int prev, int cur, fl
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cb;
-    vk.ResetFences(c->device, 1, &interpFence[img]);
-    if (vk.QueueSubmit(c->graphicsQueue, 1, &si, interpFence[img]) != VK_SUCCESS)
-        throw std::runtime_error("interp submit");
+    {
+        std::lock_guard<std::mutex> lk(presentMu);
+        vk.ResetFences(c->device, 1, &interpFence[img]);
+        if (vk.QueueSubmit(c->graphicsQueue, 1, &si, interpFence[img]) != VK_SUCCESS)
+            throw std::runtime_error("interp submit");
+    }
     interpUsed[img] = tsValid;
+}
+
+void FrameGenState::clearDue() {
+    std::lock_guard<std::mutex> lk(dueMu);
+    dueN = 0;
+    dueCtx = nullptr;
+}
+
+bool FrameGenState::dueHolds(int img) {
+    std::lock_guard<std::mutex> lk(dueMu);
+    for (int i = 0; i < dueN; ++i)
+        if (dueQ[i].img == img) return true;
+    return false;
+}
+
+void FrameGenState::armDue(VulkanRendererContext* c, VkDescriptorSet ds, const FrameBuild& fb,
+                           int img, Clock::time_point deadline, bool commit, int commitFi,
+                           int commitRaw, Clock::time_point commitX, Clock::time_point commitV) {
+    std::lock_guard<std::mutex> lk(dueMu);
+    if (dueN >= kDueQ) return;
+    dueQ[dueN].ds = ds;
+    dueQ[dueN].img = img;
+    dueQ[dueN].fb = fb;
+    dueQ[dueN].commit = commit;
+    dueQ[dueN].commitFi = commitFi;
+    dueQ[dueN].commitRaw = commitRaw;
+    dueQ[dueN].commitX = commitX;
+    dueQ[dueN].commitV = commitV;
+    ++dueN;
+    dueCtx = c;
+    dueDeadline = deadline;
+    dueCv.notify_one();
+}
+
+void FrameGenState::dueLoop() {
+    for (;;) {
+        DueItem item;
+        VulkanRendererContext* ctx = nullptr;
+        Clock::time_point deadline;
+        {
+            std::unique_lock<std::mutex> lk(dueMu);
+            dueCv.wait(lk, [&] { return dueStop || dueN > 0; });
+            if (dueStop) return;
+            item = dueQ[0];
+            for (int i = 1; i < dueN; ++i) dueQ[i - 1] = dueQ[i];
+            --dueN;
+            ctx = dueCtx;
+            deadline = dueDeadline;
+        }
+        if (!ctx || item.ds == VK_NULL_HANDLE) continue;
+        // The previous image is released just after its vsync. Acquire then,
+        // so this full frame is queued for the following vsync.
+        Clock::time_point base;
+        if (vsyncBase(base))
+            std::this_thread::sleep_until(vsyncAtOrAfter(base, Clock::now()) +
+                                          std::chrono::milliseconds(2));
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        // A frame that would land after the next game frame is not shown.
+        // Presenting it late stacks two images and the motion jumps.
+        if (heldAcquire || Clock::now() + std::chrono::milliseconds(4) >= deadline) {
+            std::lock_guard<std::mutex> lk(dueMu);
+            dueN = 0;
+            continue;
+        }
+        {
+            std::lock_guard<std::mutex> lk(dueMu);
+            if (dueStop || !enabled.load()) {
+                dueN = 0;
+                continue;
+            }
+        }
+        if (item.img >= 0) waitFence(ctx, interpFence[item.img]);
+        bool open = false;
+        {
+            std::lock_guard<std::mutex> lk(presentMu);
+            open = pacedFence != VK_NULL_HANDLE && !heldAcquire &&
+                   ctx->vk_.GetFenceStatus(ctx->device, pacedFence) == VK_SUCCESS;
+        }
+        if (!open) continue;
+        if (presentSide(ctx, item.ds, item.fb, false, VK_NULL_HANDLE)) {
+            dynShown = item.ds;
+            if (item.commit)
+                commitShown(item.commitX, item.commitFi, item.commitRaw, item.commitV);
+        }
+    }
+}
+
+void FrameGenState::commitShown(Clock::time_point x, int fi, int rawSlot, Clock::time_point v) {
+    if (fi < 1 || fi >= dynCount) return;
+    const DynFrame& a = dyn[fi - 1];
+    const DynFrame& f = dyn[fi];
+    if (a.ct <= x && dynRealCt < a.ct) dynRealCt = a.ct;
+    if (rawSlot == f.slot) {
+        if (dynRealCt < f.ct) dynRealCt = f.ct;
+    } else if (dynRealCt < a.ct) {
+        dynRealCt = a.ct;
+    }
+    dynStalled = false;
+    dynX = x;
+    dynV = dynTail = v;
+    haveDynX = haveDynV = haveDynTail = true;
+}
+
+void FrameGenState::startDue() {
+    stopDue();
+    dueStop = false;
+    dueTh = std::thread([this] { dueLoop(); });
+}
+
+void FrameGenState::stopDue() {
+    {
+        std::lock_guard<std::mutex> lk(dueMu);
+        dueStop = true;
+        dueN = 0;
+    }
+    dueCv.notify_one();
+    if (dueTh.joinable()) dueTh.join();
 }
 
 void FrameGenState::retireTextures(VulkanRendererContext* c, int slot) {
@@ -1859,6 +2071,7 @@ bool FrameGenState::presentCompose(VulkanRendererContext* c, VkDescriptorSet ds,
                                    const FrameBuild& fb, bool withCursorUpload,
                                    VkSemaphore extraWait, uint64_t acquireTimeout,
                                    uint64_t fenceTimeout) {
+    std::lock_guard<std::mutex> queueLock(presentMu);
     auto& vk = c->vk_;
     auto fail = [&]() {
         c->fbResized.store(true);
@@ -1966,6 +2179,7 @@ bool FrameGenState::presentCompose(VulkanRendererContext* c, VkDescriptorSet ds,
     } else {
         c->currentFrame = (cf + 1) % MAX_FRAMES_IN_FLIGHT;
     }
+    pacedFence = c->inFlightFences[cf];
     ++outCount;
     return true;
 }
@@ -1977,23 +2191,40 @@ bool FrameGenState::presentSide(VulkanRendererContext* c, VkDescriptorSet ds,
                                 const FrameBuild& fb, bool withCursorUpload,
                                 VkSemaphore extraWait) {
     auto& vk = c->vk_;
-    const int side = sideHead;
-    VkCommandBuffer cmd = sideCmd[side];
-    VkSemaphore& acquireSem = sideAcquire[side];
-    VkFence& fence = sideFence[side];
-    if (cmd == VK_NULL_HANDLE || acquireSem == VK_NULL_HANDLE || fence == VK_NULL_HANDLE)
-        return false;
-    if (c->fbResized.load() || c->swapchain == VK_NULL_HANDLE) return false;
+    int side = 0;
+    VkSemaphore acquireSem = VK_NULL_HANDLE;
+    {
+        std::lock_guard<std::mutex> queueLock(presentMu);
+        side = sideHead;
+        VkCommandBuffer cmd = sideCmd[side];
+        acquireSem = sideAcquire[side];
+        VkFence fence = sideFence[side];
+        if (cmd == VK_NULL_HANDLE || acquireSem == VK_NULL_HANDLE || fence == VK_NULL_HANDLE)
+            return false;
+        if (c->fbResized.load() || c->swapchain == VK_NULL_HANDLE) return false;
+        if (sideAcquiring) return false;
 
-    // Skip when the oldest side fill or a swapchain image is still busy.
-    // Any wait here runs on the game thread and caps the source near half the
-    // refresh (about 30 fps on 60 Hz) — the 30-60 lock the HUD was showing.
-    if (vk.GetFenceStatus(c->device, fence) != VK_SUCCESS)
-        return false;
+        // Skip when the oldest side fill or a swapchain image is still busy.
+        // Any wait here runs on the game thread and caps the source near half the
+        // refresh (about 30 fps on 60 Hz) — the 30-60 lock the HUD was showing.
+        if (vk.GetFenceStatus(c->device, fence) != VK_SUCCESS)
+            return false;
+        sideAcquiring = true;
+    }
 
+    // dequeueBuffer can block even with a zero timeout. Keep the present lock
+    // free so a frame that is already acquired can still be queued.
     uint32_t imgIdx = 0;
     const VkResult acquired = vk.AcquireNextImageKHR(c->device, c->swapchain, 0,
                                                      acquireSem, VK_NULL_HANDLE, &imgIdx);
+
+    std::lock_guard<std::mutex> queueLock(presentMu);
+    sideAcquiring = false;
+    VkSemaphore& slotSem = sideAcquire[side];
+    VkFence& fence = sideFence[side];
+    VkCommandBuffer cmd = sideCmd[side];
+    if (slotSem != acquireSem || cmd == VK_NULL_HANDLE || fence == VK_NULL_HANDLE)
+        return false;
     if (acquired == VK_TIMEOUT || acquired == VK_NOT_READY) return false;
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR || acquired == VK_ERROR_SURFACE_LOST_KHR) {
         c->fbResized.store(true);
@@ -2010,12 +2241,12 @@ bool FrameGenState::presentSide(VulkanRendererContext* c, VkDescriptorSet ds,
     // present has to drop both, or the next fill signals the semaphore twice
     // and the image never returns to the swapchain.
     auto abandon = [&]() {
-        vk.DestroySemaphore(c->device, acquireSem, nullptr);
-        acquireSem = VK_NULL_HANDLE;
+        vk.DestroySemaphore(c->device, slotSem, nullptr);
+        slotSem = VK_NULL_HANDLE;
         VkSemaphoreCreateInfo sci{};
         sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        if (vk.CreateSemaphore(c->device, &sci, nullptr, &acquireSem) != VK_SUCCESS)
-            acquireSem = VK_NULL_HANDLE;
+        if (vk.CreateSemaphore(c->device, &sci, nullptr, &slotSem) != VK_SUCCESS)
+            slotSem = VK_NULL_HANDLE;
         if (vk.GetFenceStatus(c->device, fence) != VK_SUCCESS) {
             forgetSideFence(c, fence);
             vk.DestroyFence(c->device, fence, nullptr);
@@ -2055,7 +2286,7 @@ bool FrameGenState::presentSide(VulkanRendererContext* c, VkDescriptorSet ds,
         return abandon();
     }
 
-    VkSemaphore wSem[2] = {acquireSem, extraWait};
+    VkSemaphore wSem[2] = {slotSem, extraWait};
     VkSemaphore sSem[] = {c->renderDoneSems[imgIdx]};
     VkPipelineStageFlags wStage[2] = {
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -2088,6 +2319,7 @@ bool FrameGenState::presentSide(VulkanRendererContext* c, VkDescriptorSet ds,
     if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_ERROR_SURFACE_LOST_KHR ||
         presented == VK_SUBOPTIMAL_KHR)
         c->fbResized.store(true);
+    pacedFence = fence;
     ++outCount;
     return true;
 }
@@ -2243,18 +2475,25 @@ void FrameGenState::publishStats(bool force, int state) {
         }
         return;
     }
-    std::lock_guard<std::mutex> lk(statsMutex);
-    if (dt > 1.0) {
-        stats.srcFps = (float)(srcCount * 1000.0 / dt);
-        stats.outFps = (float)(outCount * 1000.0 / dt);
+    float outFps = 0.f;
+    bool measured = false;
+    {
+        std::lock_guard<std::mutex> lk(statsMutex);
+        if (dt > 1.0) {
+            stats.srcFps = (float)(srcCount * 1000.0 / dt);
+            stats.outFps = (float)(outCount * 1000.0 / dt);
+            outFps = stats.outFps;
+            measured = true;
+        }
+        stats.gpuMs = (float)gpuMsEma;
+        stats.addedLatencyMs = (float)latencyEma;
+        stats.generated = lastK;
+        stats.state = state;
+        stats.quality = appliedQuality;
+        statsStart = now;
+        srcCount = outCount = 0;
     }
-    stats.gpuMs = (float)gpuMsEma;
-    stats.addedLatencyMs = (float)latencyEma;
-    stats.generated = lastK;
-    stats.state = state;
-    stats.quality = appliedQuality;
-    statsStart = now;
-    srcCount = outCount = 0;
+    if (measured) adjustDynamicCap(outFps);
 }
 
 // ---------------------------------------------------------------------------
@@ -2298,6 +2537,8 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
 
     const int m = mode.load();
     if (m != runMode) {
+        dynRealCap = 0;
+        dynCapHigh = 0;
         runMode = m;
         setUncapped(false);
         resetDyn();
@@ -2315,6 +2556,9 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
             resetDyn();
             kApplied = -1;
             kVotes = 0;
+            dynRealCap = 0;
+            dynCapHigh = 0;
+            publishSourceCap();
         }
         dynTrim();
     }
@@ -2846,84 +3090,130 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
         latencyEma = latencyEma > 0.0 ? latencyEma * 0.95 + added * 0.05 : added;
     };
 
-    // X++ only draws when the scene changes, and sleeping here would let the
-    // game reuse the buffer of its next frame. The vsyncs up to that frame are
-    // queued now, each with the content time of its own vsync, so the FIFO
-    // holds about one image and a missed vsync does not shift the timeline.
+    // X++ draws when the scene changes and already holds one swapchain image.
+    // That image shows this vsync. The cap, stepped one real frame at a time,
+    // opens the next vsync for the real frame. A second acquire outside that
+    // gap takes the buffer the next game frame needs.
     if (holdSlot) {
+        if (newContent) clearDue();
         dynTrim();
         if (dynCount < 2) {
             dynStalled = true;
             return done();
         }
-        const auto now = Clock::now();
-        const double iv = clockIvMs > 0.0 ? clockIvMs : intervalMs;
-        const double untilFrame = std::max(0.0, iv - msBetween(lastArrival, now));
-        const auto end = vsyncAtOrAfter(base, now + ms(untilFrame + lead));
-        Clock::time_point v = vsyncAtOrAfter(base, now + ms(lead));
+        Clock::time_point v = vsyncAtOrAfter(base, Clock::now() + ms(lead));
         if (haveDynTail) v = std::max(v, nearestVsync(base, dynTail + ms(p)));
-        auto queue = [&](VkDescriptorSet ds) {
-            if (heldAcquire) return present(ds);
-            if (!presentSide(c, ds, fb, cursorUpload, waitScene ? sceneDone : VK_NULL_HANDLE))
-                return false;
-            waitScene = false;
-            cursorUpload = false;
-            dynShown = ds;
-            return true;
-        };
-        for (int step = 0; step < kMaxQueue && (step == 0 || v < end); ++step) {
-            if (dynShown != VK_NULL_HANDLE && outPhaseOf(v) != 0) {
-                // Between two output vsyncs the image stays. FIFO shows the next
-                // queued present on the following refresh, so a later image
-                // needs these repeats in front of it.
-                if (step > 0 && outVsyncAtOrAfter(base, v) >= end) break;
-                if (!queue(dynShown)) break;
-                if (outCount > 0) --outCount;  // the HUD counts distinct images
+        // One swapchain image is already held. Presenting another takes the
+        // image the next real frame needs, and that frame is dropped.
+        if (dynShown != VK_NULL_HANDLE && outPhaseOf(v) != 0) {
+            if (heldAcquire && present(dynShown)) {
+                if (outCount > 0) --outCount;
                 dynTail = v;
                 haveDynTail = true;
-                v = nearestVsync(base, v + ms(p));
-                continue;
             }
-            const double dv = haveDynV && !dynStalled ? std::max(pOut, msBetween(dynV, v)) : pOut;
-            DynPick pk = dynPick(v, dv);
-            const DynFrame& a = dyn[pk.fi - 1];
-            const DynFrame& f = dyn[pk.fi];
-            // The field of a new pair cannot finish before this vsync.
-            if (!pk.real && f.pending &&
-                msBetween(Clock::now(), v) < gpuMsEma + interpMsEma + kLatchMs + 1.0) {
-                pk.real = true;
-                pk.atEnd = false;
-                pk.rawSlot = a.slot;
-            }
-            VkDescriptorSet ds = pk.real ? composeScene[pk.rawSlot] : VK_NULL_HANDLE;
-            if (ds != VK_NULL_HANDLE && ds == dynShown) {
-                // Caught up to the newest frame: wait for the game.
-                if (pk.atEnd && pk.fi == dynCount - 1) {
-                    dynX = pk.x;
-                    dynV = v;
-                    haveDynX = haveDynV = true;
-                    dynStalled = true;
-                } else if (step == 0) {
-                    noteShown(pk, v);
+            flushAnalysis();
+            return done();
+        }
+        // A new game frame. One full blend, then the real frame, on this
+        // thread. The cap holds the next game frame across that vsync, which
+        // is the gap Fixed uses. A due-thread acquire never got the second
+        // image, so the output stayed on the real rate.
+        if (newContent && !dupFrame && dynCount >= 2) {
+            const double capMs = dynRealCap > 0 ? 1000.0 / (double)dynRealCap : 0.0;
+            const double gapMs = std::max(intervalMs, capMs);
+            const auto nextReal = arrival + ms(gapMs);
+            const DynFrame& prevF = dyn[dynCount - 2];
+            const DynFrame& curF = dyn[dynCount - 1];
+            const double remain = msBetween(Clock::now(), nextReal);
+            const bool split = dynRealCap > 0 && curF.paired && !curF.cut && remain > p * 1.15;
+            bool showedReal = false;
+            if (split) {
+                if (curF.pending) flushAnalysis();
+                int genImg = genHead;
+                for (int n = 0; n < kGenImages; ++n) {
+                    genImg = genHead;
+                    genHead = (genHead + 1) % kGenImages;
+                    if (!dueHolds(genImg)) break;
                 }
-                // The FIFO keeps showing it; queuing it again only adds depth.
-                // The held image still has to be presented.
-                if (step == 0 && heldAcquire && present(ds)) {
-                    dynTail = v;
-                    haveDynTail = true;
+                submitInterp(c, prevF.slot, curF.slot, 0.5f, genImg);
+                DynPick blend;
+                blend.real = false;
+                blend.fi = dynCount - 1;
+                blend.t = 0.5f;
+                blend.x = prevF.ct + ms(0.5 * std::max(1.0, msBetween(prevF.ct, curF.ct)));
+                if (heldAcquire && present(composeGen[genImg])) {
+                    noteShown(blend, v);
+                    const auto latest = nextReal - ms(4.0);
+                    Clock::time_point wake = vsyncAtOrAfter(base, Clock::now() + ms(1.0));
+                    if (wake > latest) wake = latest;
+                    // The next acquire has to wait until this image is queued
+                    // and a buffer is free. Past the cap, that wait is the
+                    // game thread blocking the next real frame.
+                    if (paceUntil(wake) && msBetween(Clock::now(), nextReal) > 3.0 &&
+                        present(composeScene[slot])) {
+                        DynPick real;
+                        real.real = true;
+                        real.atEnd = true;
+                        real.fi = dynCount - 1;
+                        real.rawSlot = slot;
+                        real.x = curF.ct;
+                        real.t = 1.f;
+                        noteShown(real, nearestVsync(base, Clock::now() + ms(1.0)));
+                        showedReal = true;
+                    }
                 }
-                break;
             }
-            if (!pk.real) {
-                if (f.pending) flushAnalysis();
-                const int genImg = genHead;
-                genHead = (genHead + 1) % kGenImages;
-                ds = composeGen[genImg];
-                submitInterp(c, a.slot, f.slot, pk.t, genImg);
+            if (!showedReal) {
+                DynPick real;
+                real.real = true;
+                real.atEnd = true;
+                real.fi = dynCount - 1;
+                real.rawSlot = slot;
+                real.x = curF.ct;
+                real.t = 1.f;
+                if (real.fi >= 1 && heldAcquire && present(composeScene[slot]))
+                    noteShown(real, v);
             }
-            if (!queue(ds)) break;
+            flushAnalysis();
+            return done();
+        }
+        const double dv = haveDynV && !dynStalled ? std::max(pOut, msBetween(dynV, v)) : pOut;
+        DynPick pk = dynPick(v, dv);
+        const DynFrame& a = dyn[pk.fi - 1];
+        const DynFrame& f = dyn[pk.fi];
+        if (!pk.real && f.pending &&
+            msBetween(Clock::now(), v) < gpuMsEma + interpMsEma + kLatchMs + 1.0) {
+            pk.real = true;
+            pk.atEnd = false;
+            pk.rawSlot = a.slot;
+        }
+        VkDescriptorSet ds = pk.real ? composeScene[pk.rawSlot] : VK_NULL_HANDLE;
+        if (ds != VK_NULL_HANDLE && ds == dynShown) {
+            if (pk.atEnd && pk.fi == dynCount - 1) {
+                dynX = pk.x;
+                dynV = v;
+                haveDynX = haveDynV = true;
+                dynStalled = true;
+            } else {
+                noteShown(pk, v);
+            }
+            if (heldAcquire && present(ds)) {
+                dynTail = v;
+                haveDynTail = true;
+            }
+            flushAnalysis();
+            return done();
+        }
+        if (!pk.real) {
+            if (f.pending) flushAnalysis();
+            const int genImg = genHead;
+            genHead = (genHead + 1) % kGenImages;
+            ds = composeGen[genImg];
+            submitInterp(c, a.slot, f.slot, pk.t, genImg);
+        }
+        if (heldAcquire && ds != VK_NULL_HANDLE && present(ds)) {
+            dynShown = ds;
             noteShown(pk, v);
-            v = nearestVsync(base, v + ms(p));
         }
         flushAnalysis();
         return done();
@@ -3125,6 +3415,7 @@ void FG_HOOK(Destroy)(VulkanRendererContext* c) {
     FrameGenState* st = c->tuningFrameGen.exchange(nullptr);
     if (!st) return;
     st->enabled.store(false);
+    st->stopDue();
     gSourceCap.store(0, std::memory_order_relaxed);
     st->forcedFifo = false;  // the swapchain is going away with the context
     if (st->active || st->scenePass) st->deactivate(c);
