@@ -1,6 +1,6 @@
 # Winlator Tuning
 
-# Quality of Life Features and LAN Play.
+# Modulated Winlator with Quality of Life Features and LAN Play.
 
 <img src="docs/hero.gif">
 
