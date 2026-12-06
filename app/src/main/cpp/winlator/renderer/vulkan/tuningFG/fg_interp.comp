@@ -121,6 +121,7 @@ float pixelChange(ivec2 p) {
 // Overlays (HUD, crosshair, subtitles) are identical in both frames; warping
 // them along the background vector drags them.
 const float kOverlayChange = 3.0 / 255.0;
+const float kStroke = 0.25;
 const float kEdge = 0.05;
 const float kBorderVec = 10.0;  // field pixels from the border that borrow the inner vector
 
@@ -295,5 +296,34 @@ void main() {
     float agree = 1.0 - smoothstep(pc.confLo, pc.confHi * 1.5, diff);
     vec3 near = pc.t <= 0.5 ? p : c;
     vec3 rgb = mix(near, mix(p, c, pc.t), conf * agree);
+    // Extra reads only when the samples already missed this pixel by a full
+    // stroke. A correct pan differs from the keyframe but matches the shift,
+    // so it stops at the first read. Bilinear, so a sub-pixel vector does not
+    // look like a miss the way a nearest sample does.
+    float awayP = maxc(abs(p - hold));
+    float awayC = maxc(abs(c - hold));
+    bool pFar = awayP > kStroke;
+    bool cFar = awayC > kStroke;
+    if (pFar && cFar && maxc(abs(p - c)) <= kStroke) {
+        vec2 back = uv - vuv;
+        float gap = inside(back) ? maxc(abs(c0 - textureLod(prevTex, back, 0.0).rgb)) : 0.0;
+        vec2 fwd = uv + vuv;
+        float rev = gap > kStroke && inside(fwd) ? maxc(abs(p0 - textureLod(curTex, fwd, 0.0).rgb)) : 0.0;
+        if (gap > kStroke && rev > kStroke) {
+            rgb = hold;
+            fixedInk = vec3(0.0);
+        }
+    } else if (pFar != cFar) {
+        // One sample is the copy, taken from a pixel the shift does not explain.
+        vec2 src = pFar ? pUv : cUv;
+        vec2 back = src - vuv;
+        float gap = inside(src) && inside(back)
+            ? maxc(abs(textureLod(curTex, src, 0.0).rgb - textureLod(prevTex, back, 0.0).rgb))
+            : 0.0;
+        if (gap > kStroke) {
+            rgb = pFar ? c : p;
+            fixedInk = vec3(0.0);
+        }
+    }
     imageStore(outImg, gid, vec4(clamp(rgb + fixedInk, 0.0, 1.0), 1.0));
 }
