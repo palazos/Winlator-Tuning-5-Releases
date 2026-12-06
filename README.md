@@ -2,58 +2,21 @@
   <img src="docs/tuning-icon.png" alt="Winlator Tuning" width="160">
 </p>
 
-# Winlator Tuning
+# Winlator Tuning 5
 
 # Modulated Winlator with Quality of Life Features and LAN Play.
 
 <img src="docs/hero.gif">
 
-Winlator Tuning allows you to play with friends all across the world or on the comfort of your home by enabling LAN play on all games that support it.
 
-<img src="docs/rooms-create.png" width="300"> <img src="docs/rooms-list.png" width="320">
+# Winlator with Ludashi 5 codebase and QOL Features on Modules.
 
-Just create a room and invite friends over. You can open private rooms to invite your friends or even open public rooms so any stranger can hop and play any game you are playing and imitate an online server. Or just join any public server of anyone that is playing the same game as you.
+The new version of winlator tuning keeps winlator ludashi codebase base isolated of the Tuning Features and also now includes features of other projects or origins.
+Each feature lives as a separated and upgradable module, in a new architecture of packages who gives to user and devs more control on the features and simplicity to add new ones.
 
-The rooms client is not part of this source tree.
-
-# Over 2,000 games with Native LAN support and many more with mods to add support to them.
-<img src="docs/lan-recording.gif" width="650" alt="App Demo">
-
-Join us to test them...
-
-You can check which games support LAN here
-[List of games with LAN multiplayer](https://www.pcgamingwiki.com/wiki/List_of_games_with_LAN_multiplayer)
-
-# Automatically import all your games with a single tap.
-<img src="docs/scan-games.jpg">
-
-# Smoother gameplay with custom Tuning Vulkan Frame Generation.
-
-Turn Frame Generation on from the in-game overlay (Vulkan). The game keeps drawing real frames, and extra ones are interpolated in between so motion looks smoother.
-
-This Frame Generation is oriented to VSYNC. Generated frames land on the display refreshes the game would miss, so you can leave VSYNC on and still fill the screen.
-
-**Fixed** caps the game at a fraction of the refresh rate (X2 or X3) and generates the missing frames. Uses less power and keeps a steady pace.
-
-<img src="docs/fixed-sample.jpg" width="490"> <img src="docs/fixed-sample-hud.jpg" width="490">
-
-**Dynamic** lets the game run and only generates the frames the display would otherwise repeat, up to the refresh rate. Uses more power, but you keep every extra real frame the game can produce.
-
-It allows you to play games on max graphics without losing the VSYNC, smoother and less latency if you have active cooling.
-
-<img src="docs/dynamic-sample.jpg" width="490"> <img src="docs/dynamic-sample-hud.jpg" width="490">
-
-Watch an uncompressed showcase [here](https://palazo.uncompressed.io/screen-20261021-143612).
-
-# Full Touch Screen Control
-
-Winlator Tuning includes touch controls with gestures to zoom in, zoom out and drag select, and other inputs for RTS games or similar, with no need of on-screen controllers. Just as if it was a native Android game.
-
-<img src="docs/touchscreen.gif" width="650" alt="Touch screen">
-
-# Modules
-
-This version keeps the app, and adds features as modules. Open **Tuning Modules** in the app and install the ones you want. Each module is downloaded from its own repository. After it is installed, its controls show up where that feature lives: the library, the shortcut or container editor, or the in-game sidebar. Uninstalling the module hides those controls. Settings already saved on a game stay on the shortcut, and they apply again if you install the module once more.
+Open **Tuning Modules** in the app and install the ones you want. Each module is downloaded from its own repository.
+After it is installed, its controls show up where that feature lives: the library, the shortcut or container editor, or the in-game sidebar. Uninstalling the module hides those controls and remove packages.
+Settings already saved on a game stay on the shortcut, and they apply again if you install the module once more.
 
 Frame generation is one choice at a time. You can install more than one engine, then pick Tuning FG, LSFG, or WFG in the game. Only the one you pick runs. Steam Game Patches asks for Stores first.
 
@@ -124,6 +87,50 @@ Bannerlator's audio driver for Proton 11. Game sound goes through AAudio, and th
 ![Buffer set to Auto](docs/modules/directaudio-buffer.jpg)
 
 [palazos/tuning-mod-directaudio](https://github.com/palazos/tuning-mod-directaudio)
+
+
+Winlator Tuning allows you to play with friends all across the world or on the comfort of your home by enabling LAN play on all games that support it.
+
+<img src="docs/rooms-create.png" width="300"> <img src="docs/rooms-list.png" width="320">
+
+Just create a room and invite friends over. You can open private rooms to invite your friends or even open public rooms so any stranger can hop and play any game you are playing and imitate an online server. Or just join any public server of anyone that is playing the same game as you.
+
+The rooms client is not part of this source tree.
+
+# Over 2,000 games with Native LAN support and many more with mods to add support to them.
+<img src="docs/lan-recording.gif" width="650" alt="App Demo">
+
+Join us to test them...
+
+You can check which games support LAN here
+[List of games with LAN multiplayer](https://www.pcgamingwiki.com/wiki/List_of_games_with_LAN_multiplayer)
+
+# Automatically import all your games with a single tap.
+<img src="docs/scan-games.jpg">
+
+# Smoother gameplay with custom Tuning Vulkan Frame Generation.
+
+Turn Frame Generation on from the in-game overlay (Vulkan). The game keeps drawing real frames, and extra ones are interpolated in between so motion looks smoother.
+
+This Frame Generation is oriented to VSYNC. Generated frames land on the display refreshes the game would miss, so you can leave VSYNC on and still fill the screen.
+
+**Fixed** caps the game at a fraction of the refresh rate (X2 or X3) and generates the missing frames. Uses less power and keeps a steady pace.
+
+<img src="docs/fixed-sample.jpg" width="490"> <img src="docs/fixed-sample-hud.jpg" width="490">
+
+**Dynamic** lets the game run and only generates the frames the display would otherwise repeat, up to the refresh rate. Uses more power, but you keep every extra real frame the game can produce.
+
+It allows you to play games on max graphics without losing the VSYNC, smoother and less latency if you have active cooling.
+
+<img src="docs/dynamic-sample.jpg" width="490"> <img src="docs/dynamic-sample-hud.jpg" width="490">
+
+Watch an uncompressed showcase [here](https://palazo.uncompressed.io/screen-20261021-143612).
+
+# Full Touch Screen Control
+
+Winlator Tuning includes touch controls with gestures to zoom in, zoom out and drag select, and other inputs for RTS games or similar, with no need of on-screen controllers. Just as if it was a native Android game.
+
+<img src="docs/touchscreen.gif" width="650" alt="Touch screen">
 
 # Installation
 
