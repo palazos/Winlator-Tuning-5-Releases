@@ -4,12 +4,7 @@
 
 <h1 align="center">Winlator Tuning 5</h1>
 
-<h1 align="center">Modulated Winlator with Quality of Life Features and LAN Play.</h1>
-
-<img src="docs/hero.gif">
-
-
-<h1 align="center">Winlator with Ludashi 5 codebase and QOL Features on Modules.</h1>
+<h2 align="center">Winlator with Ludashi 5 codebase and QOL Features on Modules.</h1>
 
 <table>
 <tr>
@@ -100,7 +95,9 @@ Bannerlator's audio driver for Proton 11. Game sound goes through AAudio, and th
 [palazos/tuning-mod-directaudio](https://github.com/palazos/tuning-mod-directaudio)
 
 
-Winlator Tuning allows you to play with friends all across the world or on the comfort of your home by enabling LAN play on all games that support it.
+Rooms VPN allows you to play with friends all across the world or on the comfort of your home by enabling LAN play on all games that support it.
+
+<img src="docs/hero.gif">
 
 <img src="docs/rooms-create.png" width="300"> <img src="docs/rooms-list.png" width="320">
 
