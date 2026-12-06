@@ -773,8 +773,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 }
             }
             if (!ControllerImprovesBridge.isActive(this)) {
-                String controlsProfile = shortcut != null ? shortcut.getExtra("controlsProfile", "") : "";
-                if (controlsProfile.isEmpty()) simulateConfirmInputControlsDialog();
+                simulateConfirmInputControlsDialog();
+                syncLudashiProfileSpinner();
             }
             TouchSimBridge.attachSidebar(this, savedRelativeMouse, "1".equals(gameExtra("touchSim")),
                     savedAutoClick == null || "1".equals(savedAutoClick),
@@ -1724,7 +1724,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             touchpadView.toggleFullscreen();
         }
 
-        if (shortcut != null) {
+        if (shortcut != null && ControllerImprovesBridge.isActive(this)) {
             String controlsProfile = shortcut.getExtra("controlsProfile");
             if (!controlsProfile.isEmpty()) {
                 ControlsProfile profile = inputControlsManager.getProfile(Integer.parseInt(controlsProfile));
@@ -3556,6 +3556,28 @@ public class XServerDisplayActivity extends AppCompatActivity {
             });
         }
         spInputControlsProfile.post(() -> sidebarRestoring = false);
+    }
+
+    /** The global preference is applied after the spinner is built. Keep the two on the same profile. */
+    private void syncLudashiProfileSpinner() {
+        Spinner spinner = findViewById(R.id.SPInputControlsProfile);
+        if (spinner == null || spinner.getAdapter() == null || inputControlsView == null || inputControlsManager == null) return;
+        int selected = 0;
+        ControlsProfile current = inputControlsView.getProfile();
+        if (current != null) {
+            ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles();
+            for (int i = 0; i < profiles.size(); i++) {
+                if (profiles.get(i).id == current.id) {
+                    selected = i + 1;
+                    break;
+                }
+            }
+        }
+        if (selected >= spinner.getCount()) return;
+        AdapterView.OnItemSelectedListener listener = spinner.getOnItemSelectedListener();
+        spinner.setOnItemSelectedListener(null);
+        if (spinner.getSelectedItemPosition() != selected) spinner.setSelection(selected, false);
+        spinner.setOnItemSelectedListener(listener);
     }
 
     private void showInputControlsDialog() {
