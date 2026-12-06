@@ -14,7 +14,7 @@
 <table>
 <tr>
 <td width="180" valign="middle">
-<img src="docs/library.jpg" alt="Library" width="165">
+<img src="ezgif-51c1fae20dc67c16.gif" alt="Tuning Modules" width="165">
 </td>
 <td valign="middle">
 
