@@ -1,6 +1,6 @@
 {
   "moduleId": "fg-tuning",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "minProductVersion": 23,
   "displayName": "Tuning Frame Generation",
   "description": "The game keeps drawing real frames and extra interpolated frames are added in between so motion looks smoother. Fixed and Dynamic are set from the in-game sidebar, and this one follows VSYNC.",

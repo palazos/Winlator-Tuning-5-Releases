@@ -304,7 +304,11 @@ void main() {
     float awayC = maxc(abs(c - hold));
     bool pFar = awayP > kStroke;
     bool cFar = awayC > kStroke;
-    if (pFar && cFar && maxc(abs(p - c)) <= kStroke) {
+    // Both warps missed this pixel. They used to be checked only when they
+    // agreed, so a 2D sprite or HUD whose two copies differ kept the nearer
+    // one and the mark was drawn again along the pan. A real edge still
+    // matches the shift and keeps the blend.
+    if (pFar && cFar) {
         vec2 back = uv - vuv;
         float gap = inside(back) ? maxc(abs(c0 - textureLod(prevTex, back, 0.0).rgb)) : 0.0;
         vec2 fwd = uv + vuv;
