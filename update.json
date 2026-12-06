@@ -1,0 +1,22 @@
+{
+  "variants": [
+    {
+      "packageName": "com.winlatortuning5.cmod",
+      "versionName": "0.1.5",
+      "versionCode": 24,
+      "apkUrl": "",
+      "size": 0,
+      "sha256": "",
+      "notes": ""
+    },
+    {
+      "packageName": "winlator.tuningmodulated.cmod",
+      "versionName": "0.1.5-modulated",
+      "versionCode": 24,
+      "apkUrl": "",
+      "size": 0,
+      "sha256": "",
+      "notes": ""
+    }
+  ]
+}
