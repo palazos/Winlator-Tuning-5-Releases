@@ -39,6 +39,7 @@ class StoreSettingsActivityUi : StoresActivityHost {
         setContent { StoreTheme {
             var error by remember { mutableStateOf("") }
             var tier by remember { mutableIntStateOf(SteamDownloadSettings.tier(this)) }
+            var customSpeed by remember { mutableStateOf(SteamDownloadSettings.customValue(this)) }
             var speedMenu by remember { mutableStateOf(false) }
             var showFolder by remember { mutableStateOf(false) }
             var help by remember { mutableStateOf("") }
@@ -54,7 +55,7 @@ class StoreSettingsActivityUi : StoresActivityHost {
                     error = result.exceptionOrNull()?.message.orEmpty(); folder = SteamStorage.root(this@create).path
                 }
             }
-            fun speedLabel(index: Int) = uiStr(when (index) { 0 -> R.string.steam_ui_slow; 3 -> R.string.steam_ui_blazing; else -> R.string.steam_ui_fast })
+            fun speedLabel(index: Int) = uiStr(when (index) { 0 -> R.string.steam_ui_slow; 3 -> R.string.steam_ui_blazing; 4 -> R.string.steam_download_custom; else -> R.string.steam_ui_fast })
             Column(Modifier.fillMaxSize().storeBackground().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.steam_ui_back)) }
@@ -116,6 +117,16 @@ class StoreSettingsActivityUi : StoresActivityHost {
                                     SteamDownloadSettings.tiers.forEach { index -> DropdownMenuItem(text = { Text(speedLabel(index)) }, onClick = { tier = index; SteamDownloadSettings.setTier(this@create, index); speedMenu = false }) }
                                 }
                             }
+                            if (tier == SteamDownloadSettings.CUSTOM) OutlinedTextField(
+                                value = customSpeed, onValueChange = { value ->
+                                    customSpeed = value
+                                    if (SteamDownloadSettings.parseBytesPerSecond(value) != null)
+                                        SteamDownloadSettings.setCustomValue(this@create, value)
+                                }, label = { Text(uiStr(R.string.steam_download_limit)) },
+                                supportingText = { Text(uiStr(R.string.steam_download_limit_help)) },
+                                isError = SteamDownloadSettings.parseBytesPerSecond(customSpeed) == null,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                                singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
                         }
                     }
                 }

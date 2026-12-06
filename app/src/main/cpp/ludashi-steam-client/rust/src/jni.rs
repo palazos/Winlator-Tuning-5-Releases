@@ -3633,6 +3633,7 @@ pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_
     ca_bundle_path: JString,
     max_workers: jint,
     decompress_workers: jint,
+    bytes_per_second: jlong,
     listener: JObject,
 ) {
     let Some(handle) = (unsafe { from_session_handle_mut(handle) }) else {
@@ -3826,6 +3827,7 @@ pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_
             );
             return;
         }
+        dispatch_resolved_depots(&listener, &resolved);
         let progress_listener = listener.clone();
         let progress = |progress: &crate::depot_downloader::DepotDownloadProgress| {
             dispatch_download_progress(&progress_listener, progress);
@@ -3852,7 +3854,7 @@ pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_
         let download_log = |msg: &str| android_log("LUDASHI_STEAM_DL", msg);
         let download_log_cb: crate::depot_writer::DepotLogCallback = &download_log;
         let result =
-            crate::depot_downloader::download_resolved_depots_with_cancel_progress(
+            crate::depot_downloader::download_resolved_depots_limited(
                 &install_dir,
                 &resolved,
                 &servers,
@@ -3864,9 +3866,29 @@ pub extern "system" fn Java_com_winlator_cmod_feature_stores_steam_ludashisteam_
                 Some(progress_cb),
                 Some(code_refresher_cb),
                 Some(download_log_cb),
+                bytes_per_second.max(0) as u64,
             );
         dispatch_download_complete(listener, result);
     });
+}
+
+fn dispatch_resolved_depots(
+    listener: &GlobalRef,
+    depots: &[crate::depot_downloader::ResolvedDepotSpec],
+) {
+    let Some(vm) = JVM.get() else { return; };
+    let Ok(mut env) = vm.attach_current_thread_as_daemon() else { return; };
+    let ids: Vec<jint> = depots.iter().map(|depot| depot.depot_id as jint).collect();
+    let Ok(array) = env.new_int_array(ids.len() as jint) else {
+        clear_pending_exception(&mut env);
+        return;
+    };
+    if env.set_int_array_region(&array, 0, &ids).is_ok() {
+        let object = JObject::from(array);
+        let _ = env.call_method(listener.as_obj(), "onDepotsResolved", "([I)V",
+            &[JValue::Object(&object)]);
+    }
+    clear_pending_exception(&mut env);
 }
 
 fn dispatch_download_progress(
