@@ -2,14 +2,14 @@
   <img src="docs/tuning-icon.png" alt="Winlator Tuning" width="160">
 </p>
 
-# Winlator Tuning 5
+<h1 align="center">Winlator Tuning 5</h1>
 
-# Modulated Winlator with Quality of Life Features and LAN Play.
+<h1 align="center">Modulated Winlator with Quality of Life Features and LAN Play.</h1>
 
 <img src="docs/hero.gif">
 
 
-# Winlator with Ludashi 5 codebase and QOL Features on Modules.
+<h1 align="center">Winlator with Ludashi 5 codebase and QOL Features on Modules.</h1>
 
 The new version of winlator tuning keeps winlator ludashi codebase base isolated of the Tuning Features and also now includes features of other projects or origins.
 Each feature lives as a separated and upgradable module, in a new architecture of packages who gives to user and devs more control on the features and simplicity to add new ones.
@@ -20,7 +20,7 @@ Settings already saved on a game stay on the shortcut, and they apply again if y
 
 Frame generation is one choice at a time. You can install more than one engine, then pick Tuning FG, LSFG, or WFG in the game. Only the one you pick runs. Steam Game Patches asks for Stores first.
 
-## Tuning Frame Generation
+<h2 align="center">Tuning Frame Generation</h2>
 
 The game keeps drawing real frames and extra interpolated frames are added in between so motion looks smoother. It follows VSYNC. Fixed and Dynamic are set from the in-game sidebar. Use the system driver in Renderer Driver.
 
@@ -28,27 +28,30 @@ The game keeps drawing real frames and extra interpolated frames are added in be
 
 [palazos/tuning-mod-fg-tuning](https://github.com/palazos/tuning-mod-fg-tuning)
 
-## LSFG Frame Generation
+<h2 align="center">LSFG Frame Generation</h2>
 
 Lossless Scaling frame generation. After you install it, choose LSFG in the in-game frame generation menu and turn it on there. It generates extra frames from the frames the game already drew. Mode, multiplier, and quality are in the sidebar. It is a separate engine from Tuning FG and WFG.
 
 [palazos/tuning-mod-fg-lsfg](https://github.com/palazos/tuning-mod-fg-lsfg)
 
-## WFG Frame Generation
+<h2 align="center">WFG Frame Generation</h2>
 
 WFG frame generation. After you install it, choose WFG in the in-game frame generation menu and turn it on there. It generates extra frames from the frames the game already drew. Mode, multiplier, and quality are in the sidebar. It is a separate engine from Tuning FG and LSFG.
 
 [palazos/tuning-mod-fg-wfg](https://github.com/palazos/tuning-mod-fg-wfg)
 
-## Touch Screen Simulation
+<h2 align="center">Touch Screen Simulation</h2>
 
 Turns the screen into a mouse for games that have no touch support. A finger moves the pointer to the exact spot you touch. Autoclick, drag, box select, and a two-finger scroll sit in the Controls sidebar, under Relative Mouse.
 
-<img src="docs/touchscreen.gif" width="650">
+<p align="center">
+  <img src="docs/library.jpg" alt="Library" width="165">
+  <img src="docs/touchscreen.gif" width="650">
+</p>
 
 [palazos/tuning-mod-touchsim](https://github.com/palazos/tuning-mod-touchsim)
 
-## Stores
+<h2 align="center">Stores</h2>
 
 Adds Steam, GOG and itch.io. Sign in, browse the library, download and install games, and launch them in a container. Game shortcuts remember the store they came from. Steam can show playtime and achievements while you are signed in.
 
@@ -56,7 +59,7 @@ Adds Steam, GOG and itch.io. Sign in, browse the library, download and install g
 
 [palazos/tuning-mod-stores](https://github.com/palazos/tuning-mod-stores)
 
-## Steam Game Patches
+<h2 align="center">Steam Game Patches</h2>
 
 Changes a few bytes in specific Steam games so they can run correctly here. The patch is applied when a download finishes and again on each launch. Stores must be installed. Squad Blast is included, so public matches can start. The shortcut switch Tuning Game Patch is on the General page, on by default. Turning it off puts the original files back.
 
@@ -64,13 +67,13 @@ Changes a few bytes in specific Steam games so they can run correctly here. The 
 
 [palazos/tuning-mod-steampatches](https://github.com/palazos/tuning-mod-steampatches)
 
-## Tuning Controller Improves
+<h2 align="center">Tuning Controller Improves</h2>
 
 Multiple controllers, with hot-swap if one is disconnected while playing. A pad already connected gets a slot before the game starts, and one plugged in later is assigned right away, up to four. Vibration follows the sidebar switch, and the Dynamic Stick does not buzz. Profile, show controls, timeout, haptics and opacity are remembered for that game. Without this module, controls stay on Ludashi's behavior.
 
 [palazos/tuning-mod-controller-improves](https://github.com/palazos/tuning-mod-controller-improves)
 
-## Gyroscope Controls
+<h2 align="center">Gyroscope Controls</h2>
 
 Moves the stick axes and the mouse with the phone's tilt. Each axis of the left stick, the right stick, and the mouse picks Roll, Pitch, Yaw, or none, so several can be used together. Hold keeps the stick deflected until you level the phone. Rate only has a value while the phone is rotating. Open Input Controls, pick a profile, and the Gyroscope card shows up. Recalibrate sits under the profile in the in-game Input panel.
 
@@ -78,7 +81,7 @@ Moves the stick axes and the mouse with the phone's tilt. Each axis of the left 
 
 [palazos/tuning-mod-gyro](https://github.com/palazos/tuning-mod-gyro)
 
-## Direct Audio
+<h2 align="center">Direct Audio</h2>
 
 Bannerlator's audio driver for Proton 11. Game sound goes through AAudio, and the game can use the microphone when that switch is on. Set Audio Driver to Direct Audio on the shortcut or the container. The shortcut wins if both are set. Presets run from low latency to stable, and the in-game Audio panel can change the buffer while the game is running. It only shows up on Proton 11 arm64ec.
 
@@ -97,7 +100,7 @@ Just create a room and invite friends over. You can open private rooms to invite
 
 The rooms client is not part of this source tree.
 
-# Over 2,000 games with Native LAN support and many more with mods to add support to them.
+<h1 align="center">Over 2,000 games with Native LAN support and many more with mods to add support to them.</h1>
 <img src="docs/lan-recording.gif" width="650" alt="App Demo">
 
 Join us to test them...
@@ -105,10 +108,10 @@ Join us to test them...
 You can check which games support LAN here
 [List of games with LAN multiplayer](https://www.pcgamingwiki.com/wiki/List_of_games_with_LAN_multiplayer)
 
-# Automatically import all your games with a single tap.
+<h1 align="center">Automatically import all your games with a single tap.</h1>
 <img src="docs/scan-games.jpg">
 
-# Smoother gameplay with custom Tuning Vulkan Frame Generation.
+<h1 align="center">Smoother gameplay with custom Tuning Vulkan Frame Generation.</h1>
 
 Turn Frame Generation on from the in-game overlay (Vulkan). The game keeps drawing real frames, and extra ones are interpolated in between so motion looks smoother.
 
@@ -126,22 +129,22 @@ It allows you to play games on max graphics without losing the VSYNC, smoother a
 
 Watch an uncompressed showcase [here](https://palazo.uncompressed.io/screen-20261021-143612).
 
-# Full Touch Screen Control
+<h1 align="center">Full Touch Screen Control</h1>
 
 Winlator Tuning includes touch controls with gestures to zoom in, zoom out and drag select, and other inputs for RTS games or similar, with no need of on-screen controllers. Just as if it was a native Android game.
 
 <img src="docs/touchscreen.gif" width="650" alt="Touch screen">
 
-# Installation
+<h1 align="center">Installation</h1>
 
 1. Download and install the latest APK from this repository's [Releases section](https://github.com/palazos/Winlator-Tuning-5-Releases/releases)
 2. Allow VPN to play with friends and make rooms.
 3. Open Tuning Modules and install the features you want.
 
-# Special Thanks too:
+<h1 align="center">Special Thanks too:</h1>
 Ziad and Psycho for their trust, patience, and time.
 
-# Credits and Third-party apps
+<h1 align="center">Credits and Third-party apps</h1>
 
 - **Original Winlator** by [brunodev85](https://github.com/brunodev85/winlator)
 - **Original Winlator Bionic** by [Pipetto-crypto](https://github.com/Pipetto-crypto/winlator)
