@@ -11,6 +11,13 @@
 
 <h1 align="center">Winlator with Ludashi 5 codebase and QOL Features on Modules.</h1>
 
+<table>
+<tr>
+<td width="180" valign="middle">
+<img src="docs/library.jpg" alt="Library" width="165">
+</td>
+<td valign="middle">
+
 The new version of winlator tuning keeps winlator ludashi codebase base isolated of the Tuning Features and also now includes features of other projects or origins.
 Each feature lives as a separated and upgradable module, in a new architecture of packages who gives to user and devs more control on the features and simplicity to add new ones.
 
@@ -19,6 +26,10 @@ After it is installed, its controls show up where that feature lives: the librar
 Settings already saved on a game stay on the shortcut, and they apply again if you install the module once more.
 
 Frame generation is one choice at a time. You can install more than one engine, then pick Tuning FG, LSFG, or WFG in the game. Only the one you pick runs. Steam Game Patches asks for Stores first.
+
+</td>
+</tr>
+</table>
 
 <h2 align="center">Tuning Frame Generation</h2>
 
@@ -44,10 +55,7 @@ WFG frame generation. After you install it, choose WFG in the in-game frame gene
 
 Turns the screen into a mouse for games that have no touch support. A finger moves the pointer to the exact spot you touch. Autoclick, drag, box select, and a two-finger scroll sit in the Controls sidebar, under Relative Mouse.
 
-<p align="center">
-  <img src="docs/library.jpg" alt="Library" width="165">
-  <img src="docs/touchscreen.gif" width="650">
-</p>
+<img src="docs/touchscreen.gif" width="650">
 
 [palazos/tuning-mod-touchsim](https://github.com/palazos/tuning-mod-touchsim)
 
