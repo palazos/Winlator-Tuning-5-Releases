@@ -55,7 +55,7 @@ class ModernSidebarController internal constructor(internal val activity: XServe
     internal var revision by mutableIntStateOf(0)
     internal var paused by mutableStateOf(false)
     internal var opened by mutableStateOf(false)
-    internal val panelRoots = listOf(R.id.LLSubGraphics, R.id.LLSubScreen, R.id.LLSubInput, R.id.LLSubFPS, R.id.LLSubTaskManager, R.id.LLSubRooms)
+    internal val panelRoots = listOf(R.id.LLSubGraphics, R.id.LLSubScreen, R.id.LLSubInput, R.id.LLSubFPS, R.id.LLSubTaskManager)
         .associateWith { activity.findViewById<View>(it) }
     // Coalesce control updates into one UI snapshot after the legacy widgets
     // have applied their dependent visibility/selection changes.
@@ -75,7 +75,6 @@ class ModernSidebarController internal constructor(internal val activity: XServe
             R.id.LLSubScreen -> R.id.BTItemScreen
             R.id.LLSubInput -> R.id.BTItemInput
             R.id.LLSubTaskManager -> R.id.BTItemTaskManager
-            R.id.LLSubRooms -> R.id.BTItemRooms
             else -> R.id.BTItemFPS
         }
         activity.findViewById<View>(button)?.performClick()
@@ -88,7 +87,6 @@ class ModernSidebarController internal constructor(internal val activity: XServe
     fun onClosed() { opened = false; activity.cancelSidebarRuntimeStatus() }
     fun onOpened(isPaused: Boolean) {
         opened = true; paused = isPaused
-        if (selected == R.id.LLSubRooms && !com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) selected = R.id.LLSubFPS
         if (selected == -311 && !activity.usesDirectAudio()) selected = R.id.LLSubFPS
         select(selected)
     }
@@ -136,9 +134,6 @@ private fun Sidebar(state: ModernSidebarController) {
                         Icon(painterResource(section.icon), stringResource(section.label), Modifier.size(23.dp))
                     }
                 }
-                if (state.opened && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) RailButton(state.selected == R.id.LLSubRooms, { state.select(R.id.LLSubRooms) }, cellSize) {
-                    Icon(Icons.Outlined.Groups, "Rooms", Modifier.size(23.dp))
-                }
                 if (state.opened && state.activity.usesDirectAudio() && com.winlator.cmod.modules.runtime.DirectAudioBridge.hasBufferPresets()) {
                     RailButton(state.selected == -311, { state.selected = -311 }, cellSize) {
                         Icon(Icons.Outlined.GraphicEq, "Audio", Modifier.size(23.dp))
@@ -164,7 +159,7 @@ private fun Sidebar(state: ModernSidebarController) {
                 val source = state.panelRoots[panel]
                 Column(
                     Modifier.fillMaxSize()
-                        .then(if (panel == R.id.LLSubTaskManager || panel == R.id.LLSubRooms || panel == -310) Modifier
+                        .then(if (panel == R.id.LLSubTaskManager || panel == -310) Modifier
                               else Modifier.verticalScroll(rememberScrollState()))
                         .padding(if (panel == R.id.LLSubFPS) 10.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -180,7 +175,7 @@ private fun Sidebar(state: ModernSidebarController) {
                             state.activity.saveDirectAudioEnv(merged)
                             com.winlator.cmod.modules.runtime.DirectAudioBridge.writeRuntime(state.activity, merged)
                         }
-                    } else if ((panel == R.id.LLSubTaskManager || panel == R.id.LLSubRooms) && source != null) {
+                    } else if (panel == R.id.LLSubTaskManager && source != null) {
                         TaskManagerPanel(source, true)
                     } else {
                         Text(stringResource(section.label),

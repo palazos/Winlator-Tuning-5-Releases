@@ -388,7 +388,6 @@ dependencies {
     implementation 'org.bouncycastle:bcprov-jdk15on:1.68'
     implementation 'org.openjsse:openjsse:1.1.7'
     implementation 'androidx.core:core:1.0.1'
-    implementation project(':modules:vpn-api')
     implementation project(':modules:touchsim-api')
     implementation project(':modules:controllerimproves-api')
     implementation project(':modules:gyro-api')
@@ -419,9 +418,6 @@ tasks.withType(Test).configureEach {
     }
 }
 
-// Packages vpn-module.zip (dex + .so) for Release upload / local packaging tests.
-// The APK itself does not embed the VPN implementation.
-apply from: 'vpn.gradle'
 apply from: 'fg.gradle'
 apply from: 'touchsim.gradle'
 apply from: 'controllerimproves.gradle'

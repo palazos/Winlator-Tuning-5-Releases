@@ -29,11 +29,6 @@ object ModuleInstaller {
             val existing = ModuleStore.readManifest(app, moduleId)
             if (existing != null) return ModuleInstallResult.Ok(existing)
         }
-        if (replace && moduleId == ModuleIds.VPN &&
-            com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()
-        ) {
-            return ModuleInstallResult.Err("Leave the VPN room before updating this module.")
-        }
         if (replace && moduleId == ModuleIds.STORES &&
             com.winlator.cmod.modules.runtime.StoresBridge.isBusy()
         ) {
@@ -68,10 +63,6 @@ object ModuleInstaller {
         if (!removing.add(moduleId)) {
             return removedManifest(moduleId)
         }
-        if (moduleId == ModuleIds.VPN && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) {
-            return ModuleInstallResult.Err("Leave the VPN room before uninstalling this module.")
-        }
-
         if (moduleId == ModuleIds.STORES && com.winlator.cmod.modules.runtime.StoresBridge.isBusy()) {
             return ModuleInstallResult.Err("Finish store downloads and close Steam games before uninstalling this module.")
         }
@@ -122,9 +113,7 @@ object ModuleInstaller {
         )
 
     private fun releaseRuntime(app: Context, moduleId: String) {
-        if (moduleId == ModuleIds.VPN) {
-            com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
-        } else if (moduleId == ModuleIds.TOUCHSIM) {
+        if (moduleId == ModuleIds.TOUCHSIM) {
             com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
         } else if (moduleId == ModuleIds.CONTROLLER_IMPROVES) {
             com.winlator.cmod.modules.runtime.ControllerImprovesBridge.noteUnloaded()
@@ -205,9 +194,6 @@ object ModuleInstaller {
         }
         // Drop any previous in-process ClassLoader so the new jar/dex is picked up.
         com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(context, moduleId)
-        if (moduleId == ModuleIds.VPN) {
-            com.winlator.cmod.modules.runtime.VpnBridge.noteUnloaded()
-        }
         if (moduleId == ModuleIds.STORES) {
             com.winlator.cmod.modules.runtime.StoresBridge.noteUnloaded()
         }

@@ -9,7 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.winlator.cmod.modules.ModuleRegistry
-import com.winlator.cmod.modules.runtime.VpnBridge
 import com.winlator.cmod.ui.library.LibraryTopIcon
 
 @Composable
@@ -28,6 +27,5 @@ fun ModuleLibraryToolbarIcons() {
 }
 
 private fun iconFor(contributionId: String): ImageVector? = when (contributionId) {
-    VpnBridge.CONTRIBUTION_ID -> Icons.Outlined.Groups
     else -> Icons.Outlined.Groups
 }

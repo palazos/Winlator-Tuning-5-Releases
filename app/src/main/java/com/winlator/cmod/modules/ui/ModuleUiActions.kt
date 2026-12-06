@@ -6,7 +6,7 @@ import com.winlator.cmod.modules.ModuleRegistry
 
 /**
  * Dispatches UI contribution ids from installed module manifests.
- * Handlers are registered by module bridges (see VpnBridge).
+ * Handlers are registered by module bridges.
  */
 object ModuleUiActions {
     const val SLOT_LIBRARY_TOOLBAR = "library.toolbar"

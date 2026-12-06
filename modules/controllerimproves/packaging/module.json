@@ -3,7 +3,7 @@
   "version": "0.1.2",
   "minProductVersion": 23,
   "displayName": "Tuning Controller Improves",
-  "description": "Dildo Controller Impl. Multiple controllers, with hot-swap if one is disconnected while playing. Each game keeps its own profile, opacity, timeout and haptics.",
+  "description": "Multiple controllers, with hot-swap if one is disconnected while playing. Each game keeps its own profile, opacity, timeout and haptics.",
   "engineSlot": null,
   "requires": [],
   "conflicts": [],

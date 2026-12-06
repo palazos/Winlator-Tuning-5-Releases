@@ -9,8 +9,9 @@
 .externalNativeBuild
 .cxx
 /tools/
-/.cursor/rules/language-and-commit-conventions.mdc
+/.cursor/
 /local-notes/
+/RELEASE_NOTES.md
 app/src/main/assets/imagefs.txz
 app/src/main/assets/proton-9.0-arm64ec.txz
 app/src/main/assets/proton-9.0-x86_64.txz
@@ -19,13 +20,13 @@ app/src/main/assets/audio/alsa-oboe.version
 app/src/main/assets/imagefs.tar.zst*
 app/src/main/assets/proton-*.tar.zst*
 
-# VPN broker secrets (kept out of the repo)
-app/src/main/assets/vpn/vpn_broker.properties
-app/src/main/assets/vpn/vpn_broker_ca.crt
-
-# Built by vpn.gradle (on-demand Tuning Module package)
-app/src/main/assets/tuning-modules/vpn-module.zip
-app/src/main/assets/tuning-modules/module-vpn.json.bak
+# VPN credentials and certificates. Never commit these.
+app/src/main/assets/vpn/
+**/*broker*
+*.crt
+*.pem
+*.p12
+*.jks
 
 # Per-module Gradle outputs
 modules/**/build/

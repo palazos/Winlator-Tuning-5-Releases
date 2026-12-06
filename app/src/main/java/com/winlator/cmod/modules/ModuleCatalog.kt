@@ -18,11 +18,10 @@ data class CatalogEntry(
 
 /**
  * Remote Tuning Modules catalog (same idea as ComponentCatalog).
- * New modules can appear by editing catalog.json; host stubs (e.g. VpnBridge)
- * still ship in the APK when a module needs them.
+ * New modules can appear by editing catalog.json. A module that needs a host
+ * hook still has that hook in the APK.
  */
 object ModuleCatalog {
-    // Host integration for VPN (RoomVpnService, VpnBridge) remains in the APK.
     const val CATALOG_URL =
         "https://raw.githubusercontent.com/palazos/tuning-modules/main/catalog.json"
 
