@@ -221,8 +221,8 @@ android {
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
-        versionCode 24
-        versionName "0.1.5"
+        versionCode 25
+        versionName "0.1.6"
 
         // Signed provenance for the Actions updater; local builds have no CI identity.
         def ciBranch = System.getenv("GITHUB_REF_NAME") ?: ""
@@ -331,7 +331,7 @@ android {
     applicationVariants.configureEach { variant ->
         if (variant.buildType.name == "release" && variant.flavorName == "product") {
             variant.outputs.configureEach {
-                outputFileName = "Winlator Tuning 0.1.5.apk"
+                outputFileName = "Winlator Tuning 0.1.6.apk"
             }
         }
         if (variant.buildType.name == "debug" && variant.flavorName == "modulated") {
