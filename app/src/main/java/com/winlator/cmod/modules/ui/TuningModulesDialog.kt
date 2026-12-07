@@ -509,6 +509,7 @@ private fun ModuleCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                ModuleChangelogButton(entry.githubRepo)
                 ModuleInfoTip(entry, installed)
                 if (busy) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)

@@ -65,6 +65,7 @@ import com.winlator.cmod.modules.runtime.SteamPatchesBridge
 import com.winlator.cmod.modules.runtime.StoresBridge
 import com.winlator.cmod.modules.runtime.TouchSimBridge
 import com.winlator.cmod.modules.runtime.ControllerImprovesBridge
+import com.winlator.cmod.modules.ui.ModuleChangelogButton
 import com.winlator.cmod.modules.ui.ModuleReadmeLink
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
@@ -302,6 +303,7 @@ private fun ModulePickRow(
                     Text(requirement, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            ModuleChangelogButton(entry.githubRepo)
             if (entry.description.isNotBlank()) {
                 ModuleDescriptionButton(entry.displayName, entry.description, entry.githubRepo)
             }

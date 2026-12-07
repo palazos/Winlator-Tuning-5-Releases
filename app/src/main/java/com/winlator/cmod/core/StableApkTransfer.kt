@@ -11,8 +11,9 @@ internal object StableApkTransfer {
     private const val MAX = 2L * 1024 * 1024 * 1024
     private const val RESERVE = 64L * 1024 * 1024
     private val digestPattern = Regex("[0-9a-fA-F]{64}")
+    // Release assets on GitHub answer with a redirect to the file host.
     private val client = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS).followSslRedirects(false).build()
+        .readTimeout(60, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(true).build()
 
     fun download(context: Context, update: UpstreamUpdates.AvailableUpdate, cancelled: AtomicBoolean,
                  progress: (Long, Long) -> Unit, status: (String) -> Unit): File {

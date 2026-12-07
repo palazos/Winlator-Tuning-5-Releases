@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.preference.PreferenceManager
 import com.winlator.cmod.components.ComponentDownloads
 import com.winlator.cmod.ui.AppInfoDialog
 import com.winlator.cmod.ui.uiStr
@@ -32,7 +31,8 @@ import java.security.MessageDigest
 
 /** Opt-in checks. Patches save bandwidth; Android still installs a normally signed APK. */
 object UpstreamUpdates {
-    const val MANIFEST = "https://raw.githubusercontent.com/Other-backup/winlator-imagefs-v2/upstream-updates/update.json"
+    /** Published on main. One object, or `variants` with one entry per applicationId. */
+    const val MANIFEST = "https://raw.githubusercontent.com/palazos/Winlator-Tuning-5-Releases/main/update.json"
 
     @JvmStatic fun show(activity: Activity) {
         show(activity, onDismiss = {})
@@ -54,29 +54,31 @@ object UpstreamUpdates {
             ?: "stable:" + manifest?.optLong("versionCode") + ":" + manifest?.optString("sha256")
     }
 
-    internal suspend fun available(activity: Activity, development: Boolean): AvailableUpdate? =
+    internal fun manifestFor(root: JSONObject, packageName: String): JSONObject {
+        val variants = root.optJSONArray("variants") ?: return root
+        for (i in 0 until variants.length()) {
+            val entry = variants.optJSONObject(i) ?: continue
+            if (entry.optString("packageName") == packageName) return entry
+        }
+        error("No published update for this installation")
+    }
+
+    internal suspend fun available(activity: Activity): AvailableUpdate? =
         withContext(Dispatchers.IO) {
-            if (development) {
-                val installed = ActionsUpdates.installedBuild(activity)
-                // A CI build can update in place; non-CI builds need a higher versionCode.
-                val next = ActionsUpdates.latest(installed, installed?.let { ApkPatcher.sha256(File(activity.applicationInfo.sourceDir)) })
-                next?.let { AvailableUpdate(true, artifact = it) }
-            } else {
-                val next = JSONObject(ComponentDownloads.downloadString(MANIFEST) ?: error("Could not check for updates"))
-                val current = activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
-                check(next.getString("packageName") == activity.packageName)
-                if (next.getLong("versionCode") > current && next.optString("apkUrl").startsWith("https://"))
-                    AvailableUpdate(false, manifest = next, patch = next.optJSONObject("patches")
-                        ?.optJSONObject(ApkPatcher.sha256(File(activity.applicationInfo.sourceDir)))
-                        ?.takeIf { it.optLong("size") in 1 until next.optLong("size") &&
-                            it.optString("url").startsWith("https://") &&
-                            it.optString("sha256").matches(Regex("[0-9a-fA-F]{64}")) }) else null
-            }
+            val root = JSONObject(ComponentDownloads.downloadString(MANIFEST) ?: error("Could not check for updates"))
+            val next = manifestFor(root, activity.packageName)
+            val current = activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
+            check(next.getString("packageName") == activity.packageName)
+            if (next.getLong("versionCode") > current && next.optString("apkUrl").startsWith("https://"))
+                AvailableUpdate(false, manifest = next, patch = next.optJSONObject("patches")
+                    ?.optJSONObject(ApkPatcher.sha256(File(activity.applicationInfo.sourceDir)))
+                    ?.takeIf { it.optLong("size") in 1 until next.optLong("size") &&
+                        it.optString("url").startsWith("https://") &&
+                        it.optString("sha256").matches(Regex("[0-9a-fA-F]{64}")) }) else null
         }
 
-    internal fun show(activity: Activity, onDismiss: () -> Unit, forceDevelopment: Boolean = false,
-                      initial: AvailableUpdate? = null) {
-        AppInfoDialog.show(activity, onDismiss) { close -> UpdatePage(activity, close, forceDevelopment, initial) }
+    internal fun show(activity: Activity, onDismiss: () -> Unit, initial: AvailableUpdate? = null) {
+        AppInfoDialog.show(activity, onDismiss) { close -> UpdatePage(activity, close, initial) }
     }
 
     @Suppress("DEPRECATION")
@@ -110,9 +112,8 @@ object UpstreamUpdates {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
-    @Composable private fun UpdatePage(activity: Activity, close: () -> Unit, forceDevelopment: Boolean, initial: AvailableUpdate?) {
+    @Composable private fun UpdatePage(activity: Activity, close: () -> Unit, initial: AvailableUpdate?) {
         val scope = rememberCoroutineScope()
-        val preferences = remember { PreferenceManager.getDefaultSharedPreferences(activity) }
         val installedBuild = remember { ActionsUpdates.installedBuild(activity) }
         val installedCode = remember { activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode }
         val serviceState by ActionsUpdateService.state.collectAsState()
@@ -120,17 +121,12 @@ object UpstreamUpdates {
             state.update?.artifact?.build?.let { next -> installedBuild?.let { next.newerThan(it) } ?: true } == true ||
                 (state.update?.manifest?.optLong("versionCode") ?: 0L) > installedCode
         }
-        var development by remember {
-            mutableStateOf(transfer?.update?.development ?: initial?.development ?:
-                (forceDevelopment || preferences.getBoolean("app_update_development", false)))
-        }
         var found by remember { mutableStateOf(initial) }
         var checked by remember { mutableStateOf(initial != null) }
         var status by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         val active = serviceState.active
-        val next = if (active) transfer?.update else found ?: transfer?.update?.takeIf { !checked }
-        val shown = next?.takeIf { it.development == development }
+        val shown = if (active) transfer?.update else found ?: transfer?.update?.takeIf { !checked }
         val matching = transfer?.takeIf { shown != null && it.update?.key == shown.key }
         val ready = matching?.ready?.takeIf { it.isFile }
         val locked = busy || active
@@ -139,17 +135,12 @@ object UpstreamUpdates {
             busy = true; checked = true; found = null; status = "Checking…"
             scope.launch {
                 try {
-                    found = available(activity, development)
+                    found = available(activity)
                     status = if (found == null) "You are up to date." else ""
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { status = e.message ?: "Update check failed" }
                 finally { busy = false }
             }
-        }
-        fun selectChannel(dev: Boolean) {
-            development = dev
-            preferences.edit().putBoolean("app_update_development", dev).apply()
-            found = null; checked = false; status = ""
         }
         androidx.activity.compose.BackHandler { if (!busy) close() }
         val version = remember { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty() }
@@ -168,14 +159,6 @@ object UpstreamUpdates {
                         }
                     }
                     HorizontalDivider()
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        SegmentedButton(selected = !development, onClick = { selectChannel(false) },
-                            modifier = Modifier.weight(0.85f), shape = SegmentedButtonDefaults.itemShape(0, 2),
-                            enabled = !locked, icon = {}) { Text(uiStr(R.string.app_info_stable)) }
-                        SegmentedButton(selected = development, onClick = { selectChannel(true) },
-                            modifier = Modifier.weight(1.15f), shape = SegmentedButtonDefaults.itemShape(1, 2),
-                            enabled = !locked, icon = {}) { Text(uiStr(R.string.app_info_development)) }
-                    }
                 }
                 if (shown != null) {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant) {

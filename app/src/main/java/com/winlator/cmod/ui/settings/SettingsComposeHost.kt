@@ -174,10 +174,8 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
     LaunchedEffect(activity) {
         val host = activity ?: return@LaunchedEffect
         if (ActionsUpdateService.state.value.active) return@LaunchedEffect
-        val development = PreferenceManager.getDefaultSharedPreferences(host)
-            .getBoolean("app_update_development", false)
         try {
-            val available = UpstreamUpdates.available(host, development)
+            val available = UpstreamUpdates.available(host)
             val prefs = PreferenceManager.getDefaultSharedPreferences(host)
             if (available != null && !openedUpdater && !host.isFinishing && !host.isDestroyed &&
                 !ActionsUpdateService.state.value.active &&

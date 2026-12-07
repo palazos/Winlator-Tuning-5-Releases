@@ -79,7 +79,7 @@ class ActionsUpdateService : Service() {
         val detail = listOf(value.message, value.timing).filter { it.isNotBlank() }.joinToString("\n")
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(if (complete) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
-            .setContentTitle(if (complete) "Update ready to install" else "Winlator Ludashi · App Updates")
+            .setContentTitle(if (complete) "Update ready to install" else "Winlator Tuning · App Updates")
             .setContentText(detail).setStyle(Notification.BigTextStyle().bigText(detail))
             .setContentIntent(openUpdater()).setOnlyAlertOnce(true)
             .setOngoing(!complete).setAutoCancel(complete)
