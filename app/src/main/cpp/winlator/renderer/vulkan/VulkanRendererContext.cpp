@@ -2822,7 +2822,7 @@ void VulkanRendererContext::configureFrameGeneration(bool enabled, const char* c
             createCmdBufs();
             imgInFlight.assign(swapchainImages.size(), VK_NULL_HANDLE);
             if (enabled && !frameGenerationActive())
-                throw std::runtime_error("frame generation resources");
+                throw std::runtime_error("interpolator resources");
             fbResized.store(false);
         } catch (const std::exception& error) {
             FGLOG_E("Frame generation: swapchain rebuild failed while applying settings: %s; "

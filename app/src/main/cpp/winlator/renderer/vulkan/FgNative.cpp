@@ -9,8 +9,13 @@
 #include <mutex>
 #include <string>
 
+#ifdef WINLATOR_RELEASE
+#define FG_LOGI(...) do {} while (0)
+#define FG_LOGW(...) do {} while (0)
+#else
 #define FG_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "WinlatorFg", __VA_ARGS__)
 #define FG_LOGW(...) __android_log_print(ANDROID_LOG_WARN, "WinlatorFg", __VA_ARGS__)
+#endif
 
 namespace {
 

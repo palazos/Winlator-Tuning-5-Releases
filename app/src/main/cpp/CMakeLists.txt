@@ -373,6 +373,9 @@ set_target_properties(fg_loader PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED
 target_compile_options(fg_loader PRIVATE -Wall -Wextra -fvisibility=hidden)
 target_include_directories(fg_loader PRIVATE ${VULKAN_RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(fg_loader PRIVATE log android dl)
+if(WINLATOR_RELEASE)
+    target_compile_definitions(fg_loader PRIVATE WINLATOR_RELEASE)
+endif()
 
 add_library(vulkan_renderer SHARED
         winlator/renderer/vulkan/vulkan_jni.cpp
