@@ -2,17 +2,17 @@
   "variants": [
     {
       "packageName": "com.winlatortuning5.cmod",
-      "versionName": "0.1.5",
-      "versionCode": 24,
-      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.5/Winlator.Tuning.0.1.5.apk",
-      "size": 531840706,
-      "sha256": "501e40ce4296c98f0de677f42bf87be6174c86864559049a52b5ef06b638c4ca",
-      "notes": "First public release."
+      "versionName": "0.1.6",
+      "versionCode": 25,
+      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.6/Winlator.Tuning.0.1.6.apk",
+      "size": 531841022,
+      "sha256": "1cf33560487aa4950f6216d72a54360d590025f9bdff1cbe8df579a743858a8d",
+      "notes": "The Rooms window opens after the VPN module is installed."
     },
     {
       "packageName": "winlator.tuningmodulated.cmod",
-      "versionName": "0.1.5-modulated",
-      "versionCode": 24,
+      "versionName": "0.1.6-modulated",
+      "versionCode": 25,
       "apkUrl": "",
       "size": 0,
       "sha256": "",
