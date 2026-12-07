@@ -4,10 +4,10 @@
       "packageName": "com.winlatortuning5.cmod",
       "versionName": "0.1.5",
       "versionCode": 24,
-      "apkUrl": "",
-      "size": 0,
-      "sha256": "",
-      "notes": ""
+      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.5/Winlator.Tuning.0.1.5.apk",
+      "size": 531840706,
+      "sha256": "501e40ce4296c98f0de677f42bf87be6174c86864559049a52b5ef06b638c4ca",
+      "notes": "First public release."
     },
     {
       "packageName": "winlator.tuningmodulated.cmod",
