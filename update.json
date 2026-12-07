@@ -2,17 +2,17 @@
   "variants": [
     {
       "packageName": "com.winlatortuning5.cmod",
-      "versionName": "0.1.6",
-      "versionCode": 25,
-      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.6/Winlator.Tuning.0.1.6.apk",
-      "size": 531841022,
-      "sha256": "1cf33560487aa4950f6216d72a54360d590025f9bdff1cbe8df579a743858a8d",
-      "notes": "Tuning features now install as modules. Open Tuning Modules and pick the ones you want."
+      "versionName": "0.1.7",
+      "versionCode": 26,
+      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.7/Winlator.Tuning.0.1.7.apk",
+      "size": 531841470,
+      "sha256": "02db06744d0580b78c083f05483dc3819fa7018c466d5192b0a1dc855258c855",
+      "notes": "Steam login showed the wrong labels, and opening a game could close the app. That is fixed."
     },
     {
       "packageName": "winlator.tuningmodulated.cmod",
-      "versionName": "0.1.6-modulated",
-      "versionCode": 25,
+      "versionName": "0.1.7-modulated",
+      "versionCode": 26,
       "apkUrl": "",
       "size": 0,
       "sha256": "",
