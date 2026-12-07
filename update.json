@@ -7,7 +7,7 @@
       "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.6/Winlator.Tuning.0.1.6.apk",
       "size": 531841022,
       "sha256": "1cf33560487aa4950f6216d72a54360d590025f9bdff1cbe8df579a743858a8d",
-      "notes": "The Rooms window opens after the VPN module is installed."
+      "notes": "Tuning features now install as modules. Open Tuning Modules and pick the ones you want."
     },
     {
       "packageName": "winlator.tuningmodulated.cmod",
