@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose Material adds this string only on debug builds. Modules are
+         compiled against those string ids, so release has to keep the same one
+         or every later string shifts and the Steam screens show the wrong text. -->
+    <string name="mc2_snackbar_pane_title">Alert</string>
+</resources>
