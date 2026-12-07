@@ -967,18 +967,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="36dp" />
                 </LinearLayout>
-                <Switch
-                    android:id="@+id/SWDisableMouse"
-                    android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/sidebar_card"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="@string/ui_disable_mouse"
-                    android:tag="i18n/ui_disable_mouse"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp" />
             </LinearLayout>
         </ScrollView>
 
