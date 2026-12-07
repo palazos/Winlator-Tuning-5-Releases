@@ -1,6 +1,6 @@
 {
   "moduleId": "stores",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "minProductVersion": 23,
   "displayName": "Stores",
   "description": "Adds Steam, GOG, and itch.io. Sign in, browse the library, download and install games, and launch them in a container. Steam can show playtime and achievements while you are signed in. Game shortcuts remember the store they came from.",
