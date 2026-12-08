@@ -4,31 +4,27 @@
 
 <h1 align="center">Winlator Tuning 5</h1>
 
-<h2 align="center">Winlator with Ludashi 5 codebase and QOL Features on Modules.</h1>
+<h2 align="center">Winlator Ludashi 5.0 codebase and QOL Features with Modules.</h1>
 
-<table>
-<tr>
-<td width="180" valign="middle">
-<img src="ezgif-51c1fae20dc67c16.gif" alt="Tuning Modules" width="165">
-</td>
-<td valign="middle">
 
-The new version of winlator tuning keeps winlator ludashi codebase base isolated of the Tuning Features and also now includes features of other projects or origins.
-Each feature lives as a separated and upgradable module, in a new architecture of packages who gives to user and devs more control on the features and simplicity to add new ones.
+The new version of Winlator Tuning keeps the Winlator Ludashi codebase isolated from the Tuning features, which allows us to implement Modules; features that you can install or delete as you wish to reduce bloat and only keep what you want. This also includes features from other forks and the ability to update these features without needing to update the app, as each module pulls updates from its own repository.
 
-Open **Tuning Modules** in the app and install the ones you want. Each module is downloaded from its own repository.
-After it is installed, its controls show up where that feature lives: the library, the shortcut or container editor, or the in-game sidebar. Uninstalling the module hides those controls and remove packages.
-Settings already saved on a game stay on the shortcut, and they apply again if you install the module once more.
+Open **Tuning Modules** in the app and install the ones you want.
+After installing them, the interface related to such modules will seemingly combine with the general UI. Uninstalling them will clean the UI and remove the unnecessary files.
+For simplicity, previously saved module settings on any game shortcut will be saved even after removing the module, so you can recover everything after reinstalling it.
 
-Frame generation is one choice at a time. You can install more than one engine, then pick Tuning FG, LSFG, or WFG in the game. Only the one you pick runs. Steam Game Patches asks for Stores first.
+<p align="center">
+  <img src="ezgif-51c1fae20dc67c16.gif" alt="Tuning Modules" width="300">
 
 </td>
 </tr>
 </table>
 
+<h1 align="center">Modules Available</h1>
+
 <h2 align="center">Tuning Frame Generation</h2>
 
-The game keeps drawing real frames and extra interpolated frames are added in between so motion looks smoother. It follows VSYNC. Fixed and Dynamic are set from the in-game sidebar. Use the system driver in Renderer Driver.
+Extra interpolated frames are added in between so motion looks smoother. It follows VSync, and it is one of the least resource-hungry implementations. It offers Fixed and Dynamic modes, which can be set from the in-container sidebar. Use the system driver in Renderer Driver.
 
 ![Frame Generation on, Dynamic, target 60 FPS. The HUD goes from 15 to 58](docs/modules/fg-tuning.jpg)
 
@@ -36,19 +32,19 @@ The game keeps drawing real frames and extra interpolated frames are added in be
 
 <h2 align="center">LSFG Frame Generation</h2>
 
-Lossless Scaling frame generation. After you install it, choose LSFG in the in-game frame generation menu and turn it on there. It generates extra frames from the frames the game already drew. Mode, multiplier, and quality are in the sidebar. It is a separate engine from Tuning FG and WFG.
+Lossless Scaling frame generation. It generates extra frames from the frames the game already rendered. It has the best quality amongst FG implementations, but it is resource-heavy. "Ultra Performance" quality mode is recommended to avoid high energy draw and lower performance. It requires lossless.dll from Lossless Scaling.
 
 [palazos/tuning-mod-fg-lsfg](https://github.com/palazos/tuning-mod-fg-lsfg)
 
 <h2 align="center">WFG Frame Generation</h2>
 
-WFG frame generation. After you install it, choose WFG in the in-game frame generation menu and turn it on there. It generates extra frames from the frames the game already drew. Mode, multiplier, and quality are in the sidebar. It is a separate engine from Tuning FG and LSFG.
+Another frame generation implementation with Fixed and Dynamic modes, and it's also easy on hardware.
 
 [palazos/tuning-mod-fg-wfg](https://github.com/palazos/tuning-mod-fg-wfg)
 
 <h2 align="center">Touch Screen Simulation</h2>
 
-Turns the screen into a mouse for games that have no touch support. A finger moves the pointer to the exact spot you touch. Autoclick, drag, box select, and a two-finger scroll sit in the Controls sidebar, under Relative Mouse.
+It imitates native touch support. Tap on something and it'll be selected. Drag, zoom in and out, and even drag-select are supported. Enable two-finger scroll in the Controls sidebar, under Relative Mouse.
 
 <img src="docs/touchscreen.gif" width="650">
 
@@ -56,7 +52,8 @@ Turns the screen into a mouse for games that have no touch support. A finger mov
 
 <h2 align="center">Stores</h2>
 
-Adds Steam, GOG and itch.io. Sign in, browse the library, download and install games, and launch them in a container. Game shortcuts remember the store they came from. Steam can show playtime and achievements while you are signed in.
+Adds Steam, GOG and itch.io support. Sign in, browse your library and install games.
+Steam playtime, cloud saves and online are supported.
 
 ![Steam library](docs/modules/stores.jpg)
 
@@ -64,21 +61,25 @@ Adds Steam, GOG and itch.io. Sign in, browse the library, download and install g
 
 <h2 align="center">Steam Game Patches</h2>
 
-Changes a few bytes in specific Steam games so they can run correctly here. The patch is applied when a download finishes and again on each launch. Stores must be installed. Squad Blast is included, so public matches can start. The shortcut switch Tuning Game Patch is on the General page, on by default. Turning it off puts the original files back.
+It patches specific Steam games. The patches are applied automatically when you install a game that supports these patches.
+"Squad Blast" is, as of now, the only game being patched. It fixes online play, allowing the game to join public matches.
+Disabling the module or the feature will revert the game files to their original state.
 
 <img src="docs/modules/steampatches.jpg" width="460">
 
 [palazos/tuning-mod-steampatches](https://github.com/palazos/tuning-mod-steampatches)
 
-<h2 align="center">Tuning Controller Improves</h2>
+<h2 align="center">Tuning Controller Improvents</h2>
 
-Multiple controllers, with hot-swap if one is disconnected while playing. A pad already connected gets a slot before the game starts, and one plugged in later is assigned right away, up to four. Vibration follows the sidebar switch, and the Dynamic Stick does not buzz. Profile, show controls, timeout, haptics and opacity are remembered for that game. Without this module, controls stay on Ludashi's behavior.
+Multiple controllers support, with hot-swap if one is disconnected so you can connect any controller back on and it'll behave just as if it was a console. Up to four gamepads can be connected simultaneously.
+Vibration support with the ability to disable it in-container side menu.
+All settings related to gamepads are saved for each specific game so you don't have to set them up each time.
 
 [palazos/tuning-mod-controller-improves](https://github.com/palazos/tuning-mod-controller-improves)
 
 <h2 align="center">Gyroscope Controls</h2>
 
-Moves the stick axes and the mouse with the phone's tilt. Each axis of the left stick, the right stick, and the mouse picks Roll, Pitch, Yaw, or none, so several can be used together. Hold keeps the stick deflected until you level the phone. Rate only has a value while the phone is rotating. Open Input Controls, pick a profile, and the Gyroscope card shows up. Recalibrate sits under the profile in the in-game Input panel.
+You can set up your device's gyroscope to work as a gamepad left joystick, right joystick, or as mouse movement. You can set it up and recalibrate it on the in-container side menu.
 
 ![Gyroscope on the RTS profile, Rate mode](docs/modules/gyro.jpg)
 
@@ -86,7 +87,7 @@ Moves the stick axes and the mouse with the phone's tilt. Each axis of the left 
 
 <h2 align="center">Direct Audio</h2>
 
-Bannerlator's audio driver for Proton 11. Game sound goes through AAudio, and the game can use the microphone when that switch is on. Set Audio Driver to Direct Audio on the shortcut or the container. The shortcut wins if both are set. Presets run from low latency to stable, and the in-game Audio panel can change the buffer while the game is running. It only shows up on Proton 11 arm64ec.
+Bannerlator's audio driver for Proton 11. Game sound goes through your device audio driver. It adds support for the microphone and has multiple performance profiles. Requires to set Direct Audio as the audio driver in the game shortcut and Proton 11 arm64ec.
 
 ![Audio driver set to Direct Audio, microphone on](docs/modules/directaudio-shortcut.jpg)
 
@@ -95,50 +96,45 @@ Bannerlator's audio driver for Proton 11. Game sound goes through AAudio, and th
 [palazos/tuning-mod-directaudio](https://github.com/palazos/tuning-mod-directaudio)
 
 
-Rooms VPN allows you to play with friends all across the world or on the comfort of your home by enabling LAN play on all games that support it.
+<h2 align="center">VPN Rooms</h2>
+
+It adds LAN capabilities on any game that supports it. the VPN feature allows you to create rooms where anyone can join even from different networks so you can play with friends all across the world.
 
 <img src="docs/hero.gif">
 
 <img src="docs/rooms-create.png" width="300"> <img src="docs/rooms-list.png" width="320">
 
-Just create a room and invite friends over. You can open private rooms to invite your friends or even open public rooms so any stranger can hop and play any game you are playing and imitate an online server. Or just join any public server of anyone that is playing the same game as you.
+Just create a room and invite friends over. You can open private rooms to invite your friends or even open public rooms so any stranger can hop in and play any game you are playing and imitate an online server. Or just join any public server of anyone that is playing the same game as you.
 
 The rooms client is not part of this source tree.
 
 <h1 align="center">Over 2,000 games with Native LAN support and many more with mods to add support to them.</h1>
 <img src="docs/lan-recording.gif" width="650" alt="App Demo">
 
-Join us to test them...
-
 You can check which games support LAN here
 [List of games with LAN multiplayer](https://www.pcgamingwiki.com/wiki/List_of_games_with_LAN_multiplayer)
+
+<h3 align="center">Those are all the modules available as of now. I hope you like them and give us feedback to improve them and add many more!</h3>
 
 <h1 align="center">Automatically import all your games with a single tap.</h1>
 <img src="docs/scan-games.jpg">
 
-<h1 align="center">Smoother gameplay with custom Tuning Vulkan Frame Generation.</h1>
+<h1 align="center">Further details on the new tuning frame generation</h1>
 
-Turn Frame Generation on from the in-game overlay (Vulkan). The game keeps drawing real frames, and extra ones are interpolated in between so motion looks smoother.
+This frame generation is oriented to VSync. Generated frames land on the display refreshes, so you can leave VSync on and still match the screen.
 
-This Frame Generation is oriented to VSYNC. Generated frames land on the display refreshes the game would miss, so you can leave VSYNC on and still fill the screen.
-
-**Fixed** caps the game at a fraction of the refresh rate (X2 or X3) and generates the missing frames. Uses less power and keeps a steady pace.
+**Fixed** Caps the game at a fraction of the refresh rate (x2 or x3) and generates the missing frames. Uses less power and keeps a steady pace.
 
 <img src="docs/fixed-sample.jpg" width="490"> <img src="docs/fixed-sample-hud.jpg" width="490">
 
-**Dynamic** lets the game run and only generates the frames the display would otherwise repeat, up to the refresh rate. Uses more power, but you keep every extra real frame the game can produce.
+**Dynamic** Lets the game run and only generates the frames the display would otherwise repeat, up to the refresh rate. Uses more power, but you keep every extra real frame the game can produce.
 
-It allows you to play games on max graphics without losing the VSYNC, smoother and less latency if you have active cooling.
+It allows you to play games on max graphics without losing VSync, smoother and with less latency if you have active cooling.
 
 <img src="docs/dynamic-sample.jpg" width="490"> <img src="docs/dynamic-sample-hud.jpg" width="490">
 
 Watch an uncompressed showcase [here](https://palazo.uncompressed.io/screen-20261021-143612).
 
-<h1 align="center">Full Touch Screen Control</h1>
-
-Winlator Tuning includes touch controls with gestures to zoom in, zoom out and drag select, and other inputs for RTS games or similar, with no need of on-screen controllers. Just as if it was a native Android game.
-
-<img src="docs/touchscreen.gif" width="650" alt="Touch screen">
 
 <h1 align="center">Installation</h1>
 
@@ -147,7 +143,9 @@ Winlator Tuning includes touch controls with gestures to zoom in, zoom out and d
 3. Open Tuning Modules and install the features you want.
 
 <h1 align="center">Special Thanks too:</h1>
-Ziad and Psycho for their trust, patience, and time.
+
+<p align="center">
+  Psycho_Ch and Ziad. For their help, testing, insights, time, and trust.
 
 <h1 align="center">Credits and Third-party apps</h1>
 
