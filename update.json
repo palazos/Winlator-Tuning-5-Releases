@@ -2,17 +2,17 @@
   "variants": [
     {
       "packageName": "com.winlatortuning5.cmod",
-      "versionName": "0.1.7",
-      "versionCode": 26,
-      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.7/Winlator.Tuning.0.1.7.apk",
-      "size": 531841470,
-      "sha256": "02db06744d0580b78c083f05483dc3819fa7018c466d5192b0a1dc855258c855",
-      "notes": "Steam login showed the wrong labels, and opening a game could close the app. That is fixed."
+      "versionName": "0.1.8",
+      "versionCode": 30,
+      "apkUrl": "https://github.com/palazos/Winlator-Tuning-5-Releases/releases/download/v0.1.8/Winlator.Tuning.0.1.8.apk",
+      "size": 531844458,
+      "sha256": "9448e2377735b8e047fc9b86fc9a37e312e1b005db4b2a208c91e5ee5f69f5fa",
+      "notes": "Install this app first, then update Controller Improves and Tuning Frame Generation from Tuning Modules."
     },
     {
       "packageName": "winlator.tuningmodulated.cmod",
-      "versionName": "0.1.7-modulated",
-      "versionCode": 26,
+      "versionName": "0.1.8-modulated",
+      "versionCode": 30,
       "apkUrl": "",
       "size": 0,
       "sha256": "",
