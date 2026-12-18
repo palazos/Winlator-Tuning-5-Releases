@@ -2,7 +2,10 @@ package com.winlator.cmod.controllerimproves.plugin
 
 import android.app.Activity
 import android.content.Context
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.winlator.cmod.controllerimproves.ControllerSidebar
+import com.winlator.cmod.controllerimproves.GamepadRumble
 import com.winlator.cmod.controllerimproves.api.ControllerImprovesPlugin
 import com.winlator.cmod.controllerimproves.api.ControllerSidebarHost
 
@@ -15,6 +18,7 @@ class ControllerImprovesPluginImpl : ControllerImprovesPlugin {
     override fun noteUnloaded() {
         haptics = false
         timeout = false
+        GamepadRumble.reset()
     }
 
     override fun hapticsEnabled(): Boolean = haptics
@@ -24,6 +28,28 @@ class ControllerImprovesPluginImpl : ControllerImprovesPlugin {
     }
 
     override fun vibrateDynamicStick(): Boolean = false
+
+    override fun playGameRumble(
+        strongMotor: Vibrator?,
+        weakMotor: Vibrator?,
+        strong: Int,
+        weak: Int,
+        durationMs: Int
+    ): Boolean = GamepadRumble.play(-1, null, -1, -1, strongMotor, weakMotor, strong, weak, durationMs)
+
+    override fun playGameRumble(
+        slot: Int,
+        manager: VibratorManager?,
+        strongId: Int,
+        weakId: Int,
+        strongMotor: Vibrator?,
+        weakMotor: Vibrator?,
+        strong: Int,
+        weak: Int,
+        durationMs: Int
+    ): Boolean = GamepadRumble.play(
+        slot, manager, strongId, weakId, strongMotor, weakMotor, strong, weak, durationMs
+    )
 
     override fun timeoutEnabled(): Boolean = timeout
 

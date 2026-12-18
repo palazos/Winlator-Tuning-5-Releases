@@ -47,16 +47,58 @@ tasks.register("packageControllerImprovesRuntimeJar") {
     }
 }
 
+def controllerNativeSrc = rootProject.file("modules/controllerimproves/src/main/cpp")
+def controllerNativeBuild = new File(controllerOutDir, "cmake")
+def controllerNativeSo = new File(controllerOutDir, "libfakeinput.so")
+
+tasks.register("buildControllerImprovesNative", Exec) {
+    def sdk = System.getenv("ANDROID_HOME")
+    if (sdk == null || sdk.isEmpty()) {
+        sdk = new File(System.getProperty("user.home"), "Android/Sdk").absolutePath
+    }
+    def ndk = System.getenv("ANDROID_NDK_HOME")
+    if (ndk == null || ndk.isEmpty()) {
+        ndk = new File(sdk, "ndk/29.0.14206865").absolutePath
+    }
+    def cmake = new File(sdk, "cmake").listFiles()?.findAll { it.isDirectory() }?.max { it.name }
+    def cmakeBin = cmake != null ? new File(cmake, "bin/cmake").absolutePath : "cmake"
+    inputs.dir(controllerNativeSrc)
+    outputs.file(controllerNativeSo)
+    commandLine "bash", "-c",
+        "'${cmakeBin}' -S '${controllerNativeSrc.absolutePath}' -B '${controllerNativeBuild.absolutePath}' " +
+        "-DCMAKE_TOOLCHAIN_FILE='${ndk}/build/cmake/android.toolchain.cmake' " +
+        "-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static " +
+        "-DCMAKE_BUILD_TYPE=Release && " +
+        "'${cmakeBin}' --build '${controllerNativeBuild.absolutePath}' --target fakeinput -j && " +
+        "cp '${controllerNativeBuild.absolutePath}/libfakeinput.so' '${controllerNativeSo.absolutePath}' && " +
+        "'${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip' --strip-unneeded '${controllerNativeSo.absolutePath}'"
+}
+
 tasks.register("packageControllerImprovesModule", Zip) {
-    dependsOn("packageControllerImprovesRuntimeJar")
+    dependsOn("packageControllerImprovesRuntimeJar", "buildControllerImprovesNative")
     archiveFileName = "controller-improves-module.zip"
     destinationDirectory = controllerOutDir
     from(controllerModuleJson) { rename { "module.json" } }
     from(controllerRuntimeJar)
+    from(controllerNativeSo) { into "lib/arm64-v8a" }
 }
 
 tasks.register("cleanControllerImprovesModuleAsset", Delete) {
     delete file("src/main/assets/tuning-modules/controller-improves-module.zip")
 }
 
-preBuild.dependsOn("packageControllerImprovesModule", "cleanControllerImprovesModuleAsset")
+def controllerDebugAssets = new File(controllerOutDir, "debug-asset")
+
+tasks.register("stageControllerImprovesDebugAsset", Copy) {
+    dependsOn("packageControllerImprovesModule")
+    from(controllerOutDir)
+    include("controller-improves-module.zip")
+    into(new File(controllerDebugAssets, "tuning-modules"))
+}
+
+android.sourceSets.debug.assets.srcDir(controllerDebugAssets)
+tasks.matching { it.name == "mergeProductDebugAssets" || it.name == "mergeModulatedDebugAssets" }.configureEach {
+    dependsOn("stageControllerImprovesDebugAsset")
+}
+
+preBuild.dependsOn("packageControllerImprovesModule", "cleanControllerImprovesModuleAsset", "stageControllerImprovesDebugAsset")

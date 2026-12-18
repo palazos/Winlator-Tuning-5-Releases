@@ -2,6 +2,8 @@ package com.winlator.cmod.controllerimproves.api
 
 import android.app.Activity
 import android.content.Context
+import android.os.Vibrator
+import android.os.VibratorManager
 
 /** One on-screen profile the sidebar can select. Id 0 is not used for "off". */
 data class ControllerProfileInfo(val id: Int, val name: String)
@@ -47,6 +49,35 @@ interface ControllerImprovesPlugin {
 
     /** Dynamic Stick covers a large invisible area, so this module does not buzz it. */
     fun vibrateDynamicStick(): Boolean
+
+    /**
+     * Rumble for an external gamepad. Return true if this build handled it.
+     * Older module builds do not have this method; the shell keeps its one-shot.
+     */
+    fun playGameRumble(
+        strongMotor: Vibrator?,
+        weakMotor: Vibrator?,
+        strong: Int,
+        weak: Int,
+        durationMs: Int
+    ): Boolean
+
+    /**
+     * Same rumble, with the pad's VibratorManager so both motors are one effect.
+     * [strongId] and [weakId] are -1 when that motor is absent.
+     * A module from before this method throws; the shell then tries [playGameRumble].
+     */
+    fun playGameRumble(
+        slot: Int,
+        manager: VibratorManager?,
+        strongId: Int,
+        weakId: Int,
+        strongMotor: Vibrator?,
+        weakMotor: Vibrator?,
+        strong: Int,
+        weak: Int,
+        durationMs: Int
+    ): Boolean
 
     fun timeoutEnabled(): Boolean
     fun setTimeoutEnabled(enabled: Boolean)

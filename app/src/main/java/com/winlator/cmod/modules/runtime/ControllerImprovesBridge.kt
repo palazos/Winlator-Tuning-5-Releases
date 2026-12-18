@@ -3,6 +3,8 @@ package com.winlator.cmod.modules.runtime
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -56,6 +58,59 @@ object ControllerImprovesBridge {
             return
         }
         if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    /**
+     * External gamepad rumble. False means the shell plays its own one-shot
+     * (no module, or a module build from before this method).
+     */
+    @JvmStatic
+    fun playGameRumble(
+        context: Context,
+        strongMotor: Vibrator?,
+        weakMotor: Vibrator?,
+        strong: Int,
+        weak: Int,
+        durationMs: Int
+    ): Boolean {
+        val loaded = plugin(context) ?: return false
+        return try {
+            loaded.playGameRumble(strongMotor, weakMotor, strong, weak, durationMs)
+        } catch (e: AbstractMethodError) {
+            false
+        } catch (e: NoSuchMethodError) {
+            false
+        }
+    }
+
+    /**
+     * Both motors as one effect, keyed by the gamepad slot. A module that only
+     * has the vibrator form is used instead, and still keeps the shell one-shot
+     * from running when it handles the call.
+     */
+    @JvmStatic
+    fun playGameRumble(
+        context: Context,
+        slot: Int,
+        manager: VibratorManager?,
+        strongId: Int,
+        weakId: Int,
+        strongMotor: Vibrator?,
+        weakMotor: Vibrator?,
+        strong: Int,
+        weak: Int,
+        durationMs: Int
+    ): Boolean {
+        val loaded = plugin(context) ?: return false
+        return try {
+            loaded.playGameRumble(
+                slot, manager, strongId, weakId, strongMotor, weakMotor, strong, weak, durationMs
+            )
+        } catch (e: AbstractMethodError) {
+            playGameRumble(context, strongMotor, weakMotor, strong, weak, durationMs)
+        } catch (e: NoSuchMethodError) {
+            playGameRumble(context, strongMotor, weakMotor, strong, weak, durationMs)
+        }
     }
 
     /** Null keeps the global preference. A loaded module answers from the sidebar switch. */

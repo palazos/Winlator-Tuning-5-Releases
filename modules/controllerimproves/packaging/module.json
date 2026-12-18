@@ -1,14 +1,20 @@
 {
   "moduleId": "controller-improves",
-  "version": "0.1.2",
+  "version": "0.1.6",
   "minProductVersion": 23,
   "displayName": "Tuning Controller Improves",
   "description": "Multiple controllers, with hot-swap if one is disconnected while playing. Each game keeps its own profile, opacity, timeout and haptics.",
   "engineSlot": null,
   "requires": [],
   "conflicts": [],
-  "provides": ["controller-improves"],
+  "provides": [
+    "controller-improves"
+  ],
   "uiContributions": [],
-  "dex": ["runtime.jar"],
-  "nativeLibs": []
+  "dex": [
+    "runtime.jar"
+  ],
+  "nativeLibs": [
+    "libfakeinput.so"
+  ]
 }

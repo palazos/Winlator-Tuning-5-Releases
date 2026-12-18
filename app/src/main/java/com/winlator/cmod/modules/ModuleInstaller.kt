@@ -19,6 +19,35 @@ sealed class ModuleInstallResult {
 object ModuleInstaller {
     private const val TAG = "TuningModules"
 
+    /**
+     * Install a zip shipped in the APK when it is newer than the copy on disk.
+     * Missing assets are ignored, so release builds that do not ship one stay unchanged.
+     */
+    @JvmStatic
+    fun installBundledIfNewer(context: Context, moduleId: String, assetPath: String) {
+        val app = context.applicationContext
+        val zip = File(app.cacheDir, "bundled-$moduleId.zip")
+        val copied = runCatching {
+            app.assets.open(assetPath).use { input ->
+                FileOutputStream(zip).use { output -> input.copyTo(output) }
+            }
+            zip.isFile && zip.length() > 0
+        }.getOrDefault(false)
+        if (!copied) return
+        try {
+            val packaged = manifestFromZip(zip) ?: return
+            if (packaged.moduleId != moduleId) return
+            val existing = ModuleStore.readManifest(app, moduleId)
+            if (existing != null && !isNewerVersion(packaged.version, existing.version)) return
+            if (productVersionError(app, packaged) != null) return
+            if (existing != null) releaseRuntime(app, moduleId)
+            val result = installFromZip(app, moduleId, zip)
+            if (result is ModuleInstallResult.Err) Log.w(TAG, result.message)
+        } finally {
+            zip.delete()
+        }
+    }
+
     fun install(context: Context, moduleId: String, replace: Boolean = false): ModuleInstallResult {
         val app = context.applicationContext
         val entry = ModuleCatalog.find(moduleId)
@@ -28,6 +57,11 @@ object ModuleInstaller {
         if (!replace && ModuleStore.isInstalled(app, moduleId)) {
             val existing = ModuleStore.readManifest(app, moduleId)
             if (existing != null) return ModuleInstallResult.Ok(existing)
+        }
+        if (replace && moduleId == ModuleIds.VPN &&
+            com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()
+        ) {
+            return ModuleInstallResult.Err("Leave the VPN room before updating this module.")
         }
         if (replace && moduleId == ModuleIds.STORES &&
             com.winlator.cmod.modules.runtime.StoresBridge.isBusy()
@@ -63,6 +97,10 @@ object ModuleInstaller {
         if (!removing.add(moduleId)) {
             return removedManifest(moduleId)
         }
+        if (moduleId == ModuleIds.VPN && com.winlator.cmod.modules.runtime.VpnBridge.hasActiveRoom()) {
+            return ModuleInstallResult.Err("Leave the VPN room before uninstalling this module.")
+        }
+
         if (moduleId == ModuleIds.STORES && com.winlator.cmod.modules.runtime.StoresBridge.isBusy()) {
             return ModuleInstallResult.Err("Finish store downloads and close Steam games before uninstalling this module.")
         }
@@ -113,7 +151,9 @@ object ModuleInstaller {
         )
 
     private fun releaseRuntime(app: Context, moduleId: String) {
-        if (moduleId == ModuleIds.TOUCHSIM) {
+        if (moduleId == ModuleIds.VPN) {
+            com.winlator.cmod.modules.runtime.VpnBridge.purge(app)
+        } else if (moduleId == ModuleIds.TOUCHSIM) {
             com.winlator.cmod.modules.runtime.TouchSimBridge.noteUnloaded()
         } else if (moduleId == ModuleIds.CONTROLLER_IMPROVES) {
             com.winlator.cmod.modules.runtime.ControllerImprovesBridge.noteUnloaded()
@@ -194,6 +234,9 @@ object ModuleInstaller {
         }
         // Drop any previous in-process ClassLoader so the new jar/dex is picked up.
         com.winlator.cmod.modules.runtime.ModuleDexLoader.drop(context, moduleId)
+        if (moduleId == ModuleIds.VPN) {
+            com.winlator.cmod.modules.runtime.VpnBridge.noteUnloaded()
+        }
         if (moduleId == ModuleIds.STORES) {
             com.winlator.cmod.modules.runtime.StoresBridge.noteUnloaded()
         }
@@ -213,6 +256,17 @@ object ModuleInstaller {
                 ModuleManifest.parse(JSONObject(text))
             }
         }.getOrNull()
+    }
+
+    private fun isNewerVersion(candidate: String, installed: String): Boolean {
+        val left = candidate.split('.')
+        val right = installed.split('.')
+        val count = maxOf(left.size, right.size)
+        for (i in 0 until count) {
+            val diff = (left.getOrNull(i)?.toIntOrNull() ?: 0) - (right.getOrNull(i)?.toIntOrNull() ?: 0)
+            if (diff != 0) return diff > 0
+        }
+        return false
     }
 
     /** Refuse a package that needs a newer app than the one running. */

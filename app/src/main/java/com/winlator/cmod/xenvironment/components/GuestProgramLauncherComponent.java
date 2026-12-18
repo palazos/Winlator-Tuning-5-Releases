@@ -437,6 +437,13 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         File fakeinputDest = new File(imageFs.getLibDir(), "libfakeinput.so");
         String nativeLibDir = environment.getContext().getApplicationInfo().nativeLibraryDir;
         File fakeinputSrc = new File(nativeLibDir, "libfakeinput.so");
+        // The module ships its own hook. Installed, it replaces this copy for
+        // the session; the next launch after uninstall copies the APK one again.
+        java.io.File moduleFake = com.winlator.cmod.modules.ModuleStore.INSTANCE.nativeLibFile(
+                environment.getContext(),
+                com.winlator.cmod.modules.ModuleIds.CONTROLLER_IMPROVES,
+                "libfakeinput.so");
+        if (moduleFake != null) fakeinputSrc = moduleFake;
 
         Log.d("GuestLauncher", "nativeLibDir: " + nativeLibDir);
         Log.d("GuestLauncher", "fakeinputSrc exists: " + fakeinputSrc.exists());
@@ -447,7 +454,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
                 FileUtils.copy(fakeinputSrc, fakeinputDest);
                 Log.d("GuestLauncher", "Copied libfakeinput.so to imagefs");
             } else {
-                Log.e("GuestLauncher", "libfakeinput.so NOT FOUND in APK: " + fakeinputSrc.getAbsolutePath());
+                Log.e("GuestLauncher", "libfakeinput.so NOT FOUND: " + fakeinputSrc.getAbsolutePath());
             }
         } catch (Exception e) {
             Log.e("GuestLauncher", "Failed to copy libfakeinput.so: " + e.getMessage());

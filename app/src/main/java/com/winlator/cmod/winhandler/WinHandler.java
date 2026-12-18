@@ -457,6 +457,7 @@ public class WinHandler {
     Vibrator vibrator = null;
     android.os.VibratorManager vibratorManager = null;
     boolean hasMultiMotor = false;
+    boolean deviceMotor = false;
 
     Integer deviceId = null;
     for (Map.Entry<Integer, Integer> entry : deviceToSlot.entrySet()) {
@@ -489,16 +490,46 @@ public class WinHandler {
                     vibrator = device.getVibrator();
                 }
 
-                if (vibrator == null || !vibrator.hasVibrator()) {
-                    if (!deviceToSlot.containsKey(OSC_DEVICE_ID)
-                            && (fallbackSlot == -1 || fallbackSlot == slot)) {
-                        vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-                        fallbackSlot = slot;
-                    } else {
-                        vibrator = null;
-                    }
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    deviceMotor = true;
+                } else if (!deviceToSlot.containsKey(OSC_DEVICE_ID)
+                        && (fallbackSlot == -1 || fallbackSlot == slot)) {
+                    vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+                    fallbackSlot = slot;
+                } else {
+                    vibrator = null;
                 }
+            } else {
+                deviceMotor = true;
             }
+        }
+    }
+
+    if (deviceMotor) {
+        Vibrator strongMotor;
+        Vibrator weakMotor;
+        int strongId = -1;
+        int weakId = -1;
+        if (hasMultiMotor && vibratorManager != null
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            int[] ids = vibratorManager.getVibratorIds();
+            strongMotor = ids.length >= 1 ? vibratorManager.getVibrator(ids[0]) : null;
+            weakMotor = ids.length >= 2 ? vibratorManager.getVibrator(ids[1]) : null;
+            if (ids.length >= 1) strongId = ids[0];
+            if (ids.length >= 2) weakId = ids[1];
+        } else {
+            strongMotor = vibrator;
+            weakMotor = null;
+            if (vibratorManager != null
+                    && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                int[] ids = vibratorManager.getVibratorIds();
+                if (ids.length >= 1) strongId = ids[0];
+            }
+        }
+        if (ControllerImprovesBridge.playGameRumble(
+                activity, slot, vibratorManager, strongId, weakId,
+                strongMotor, weakMotor, strong, weak, durationMs)) {
+            return;
         }
     }
 
