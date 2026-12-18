@@ -381,6 +381,11 @@ struct FrameGenState {
     // It stays above Fixed's cap, so Dynamic keeps more real frames.
     int    dynRealCap = 0;
     int    dynCapHigh = 0;
+    double dynOwe = 0; // refreshes still missing before another generated frame
+    double dynRealAvg = 0; // smoothed real fps
+    double dynGenRate = 0; // generated frames per real frame, held ~1 s
+    int    dynFree = 0;   // fastest real rate seen with the cap off
+    int    dynSettle = 0; // windows the game stayed under the target uncapped
     // Numeric target only. Carries the vsync overshoot so the average rate
     // meets the target when it does not divide the panel.
     double outCarry = 0;
@@ -1639,8 +1644,8 @@ void FrameGenState::publishSourceCap() {
             const float hz = targetHz.load(std::memory_order_relaxed);
             cap = std::max(1, (int)std::lround(hz > 1.f ? hz / (float)mult : 60.f / (float)mult));
         } else if (m == 1) {
-            // A chosen target caps the game there. VSYNC steps the real rate
-            // down by one frame at a time, only while the panel is not full.
+            // A chosen target caps the game there. VSYNC stays uncapped
+            // unless overload has stepped dynRealCap down.
             const float fps = targetFps();
             if (fps > 1.f) cap = (int)std::lround(fps);
             else if (kApplied == 1 && dynRealCap > 0) cap = dynRealCap;
@@ -1651,43 +1656,33 @@ void FrameGenState::publishSourceCap() {
 
 void FrameGenState::adjustDynamicCap(float outFps) {
     if (mode.load() != 1 || targetFps() > 1.f || kApplied != 1) {
-        if (dynRealCap != 0 || dynCapHigh != 0) {
+        if (dynRealCap != 0 || dynCapHigh != 0 || dynOwe != 0 || dynFree != 0 ||
+            dynGenRate != 0 || dynRealAvg != 0) {
             dynRealCap = 0;
             dynCapHigh = 0;
+            dynOwe = 0;
+            dynRealAvg = 0;
+            dynGenRate = 0;
+            dynFree = 0;
+            dynSettle = 0;
             publishSourceCap();
         }
         return;
     }
     const float hz = std::max(10.f, targetHz.load());
-    const int fixedCap = std::max(1, (int)std::lround(
-        hz / (float)std::max(2, multiplier.load())));
     const int src = intervalMs > 1.0 ? (int)std::lround(1000.0 / intervalMs) : (int)std::lround(hz);
-    // One more real frame than Fixed. A slow sample must not pull this down
-    // to Fixed's own cap, or the step stops at half rate with nothing generated.
-    const int floorCap = fixedCap + 1;
-    const int ceiling = std::max(floorCap, (int)std::lround(hz) - 1);
-    if (dynRealCap <= 0) {
-        // First step only spaces the frames the game is already producing.
-        // The next window drops one real frame if the panel is still short.
-        dynRealCap = std::clamp(src, floorCap, ceiling);
-        dynCapHigh = 0;
-        publishSourceCap();
-        return;
+    const int target = (int)std::lround(hz);
+    dynRealAvg = src;
+    // How many generated frames each real one still needs. Never 1 on every
+    // frame: that path waits a refresh and the reals fall to half the panel.
+    if (src >= target - 1 && outFps >= hz - 1.f) {
+        dynGenRate = 0;
+        dynOwe = 0;
+    } else if (src > 0 && src < target) {
+        double ratio = (double)hz / (double)src - 1.0;
+        if (ratio < 0.08) ratio = 0;
+        dynGenRate = std::min(1.0, std::max(0.0, ratio));
     }
-    const double vsync = vsyncPeriodMs();
-    if (outFps < hz - 3.f) {
-        dynCapHigh = 0;
-        if (dynRealCap > floorCap) --dynRealCap;
-    } else if (outFps >= hz - 1.f && dynRealCap < ceiling &&
-               1000.0 / (double)(dynRealCap + 1) >= vsync * 1.75) {
-        if (++dynCapHigh >= 3) {
-            ++dynRealCap;
-            dynCapHigh = 0;
-        }
-    } else {
-        dynCapHigh = 0;
-    }
-    publishSourceCap();
 }
 
 void FrameGenState::setUncapped(bool on) {
@@ -2370,8 +2365,22 @@ int FrameGenState::planPhases(double intervalNow, Clock::time_point arrival, flo
     } else if (load > 0.6 * intervalNow) {
         if (++overloadVotes >= 8) {
             overloadVotes = 0;
-            // Cheaper motion estimation first; pausing generation is the last resort.
-            if (appliedQuality > 0) {
+            // Dynamic keeps the chosen motion quality and frees the GPU by
+            // two real frames at a time. Fixed still steps the quality down.
+            if (m == 1) {
+                const float hz = std::max(10.f, targetHz.load());
+                const int half = std::max(1, (int)std::lround(hz / 2.f));
+                const int cur = dynRealCap > 0 ? dynRealCap
+                    : (int)std::lround(1000.0 / std::max(1.0, intervalNow));
+                if (cur - 2 >= half) {
+                    dynRealCap = cur - 2;
+                    dynOwe = 0;
+                    gpuMsEma = 0.0;
+                    publishSourceCap();
+                } else {
+                    overloaded = true;
+                }
+            } else if (appliedQuality > 0) {
                 qualityCap = appliedQuality - 1;
                 gpuMsEma = 0.0;
             } else {
@@ -2539,6 +2548,11 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
     if (m != runMode) {
         dynRealCap = 0;
         dynCapHigh = 0;
+        dynOwe = 0;
+        dynRealAvg = 0;
+        dynGenRate = 0;
+        dynFree = 0;
+        dynSettle = 0;
         runMode = m;
         setUncapped(false);
         resetDyn();
@@ -2558,6 +2572,11 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
             kVotes = 0;
             dynRealCap = 0;
             dynCapHigh = 0;
+            dynOwe = 0;
+            dynRealAvg = 0;
+            dynGenRate = 0;
+            dynFree = 0;
+            dynSettle = 0;
             publishSourceCap();
         }
         dynTrim();
@@ -2720,6 +2739,19 @@ bool FrameGenState::renderFrame(VulkanRendererContext* c) {
                 }
                 intervalMs = intervalMs > 0.0 ? intervalMs * 0.85 + iv * 0.15 : iv;
                 ++intervalSamples;
+                // The stats window is 500 ms. Waiting for it leaves a stretch
+                // where both HUD numbers are the real rate, under the panel.
+                if (m == 1 && kApplied == 1 && targetFps() <= 1.f && dynRealCap <= 0
+                    && intervalSamples >= 4 && intervalMs > 1.0) {
+                    const float hzNow = std::max(10.f, targetHz.load());
+                    const int seen = (int)std::lround(1000.0 / intervalMs);
+                    const int panel = (int)std::lround(hzNow);
+                    if (seen > 0 && seen < panel - 1 && dynGenRate <= 0.0) {
+                        double ratio = (double)hzNow / (double)seen - 1.0;
+                        if (ratio < 0.08) ratio = 0;
+                        dynGenRate = std::min(1.0, std::max(0.0, ratio));
+                    }
+                }
             }
         }
         lastArrival = arrival;
@@ -3091,9 +3123,9 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
     };
 
     // X++ draws when the scene changes and already holds one swapchain image.
-    // That image shows this vsync. The cap, stepped one real frame at a time,
-    // opens the next vsync for the real frame. A second acquire outside that
-    // gap takes the buffer the next game frame needs.
+    // That image is the real frame and is presented at once. A generated frame
+    // uses a spare image only. Taking the held image for it drops the next
+    // real frame.
     if (holdSlot) {
         if (newContent) clearDue();
         dynTrim();
@@ -3114,20 +3146,24 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
             flushAnalysis();
             return done();
         }
-        // A new game frame. One full blend, then the real frame, on this
-        // thread. The cap holds the next game frame across that vsync, which
-        // is the gap Fixed uses. A due-thread acquire never got the second
-        // image, so the output stayed on the real rate.
+        // A new game frame. Queue the owed blend on a spare image, then present
+        // the real frame on this thread and return. Waiting here held the game
+        // near half rate.
         if (newContent && !dupFrame && dynCount >= 2) {
-            const double capMs = dynRealCap > 0 ? 1000.0 / (double)dynRealCap : 0.0;
-            const double gapMs = std::max(intervalMs, capMs);
-            const auto nextReal = arrival + ms(gapMs);
             const DynFrame& prevF = dyn[dynCount - 2];
             const DynFrame& curF = dyn[dynCount - 1];
-            const double remain = msBetween(Clock::now(), nextReal);
-            const bool split = dynRealCap > 0 && curF.paired && !curF.cut && remain > p * 1.15;
-            bool showedReal = false;
-            if (split) {
+            // One generated frame per missing refresh, on a spare image.
+            // The real frame always uses the image Draw already holds and
+            // returns at once. Waiting here is what capped the reals.
+            bool wantGen = false;
+            if (dynGenRate > 0.0 && curF.paired && !curF.cut) {
+                dynOwe += dynGenRate;
+                if (dynOwe >= 1.0) {
+                    wantGen = true;
+                    dynOwe -= 1.0;
+                }
+            }
+            if (wantGen) {
                 if (curF.pending) flushAnalysis();
                 int genImg = genHead;
                 for (int n = 0; n < kGenImages; ++n) {
@@ -3141,39 +3177,21 @@ bool FrameGenState::renderDynamic(VulkanRendererContext* c, const FrameBuild& fb
                 blend.fi = dynCount - 1;
                 blend.t = 0.5f;
                 blend.x = prevF.ct + ms(0.5 * std::max(1.0, msBetween(prevF.ct, curF.ct)));
-                if (heldAcquire && present(composeGen[genImg])) {
+                if (presentSide(c, composeGen[genImg], fb, false, VK_NULL_HANDLE)) {
                     noteShown(blend, v);
-                    const auto latest = nextReal - ms(4.0);
-                    Clock::time_point wake = vsyncAtOrAfter(base, Clock::now() + ms(1.0));
-                    if (wake > latest) wake = latest;
-                    // The next acquire has to wait until this image is queued
-                    // and a buffer is free. Past the cap, that wait is the
-                    // game thread blocking the next real frame.
-                    if (paceUntil(wake) && msBetween(Clock::now(), nextReal) > 3.0 &&
-                        present(composeScene[slot])) {
-                        DynPick real;
-                        real.real = true;
-                        real.atEnd = true;
-                        real.fi = dynCount - 1;
-                        real.rawSlot = slot;
-                        real.x = curF.ct;
-                        real.t = 1.f;
-                        noteShown(real, nearestVsync(base, Clock::now() + ms(1.0)));
-                        showedReal = true;
-                    }
+                } else {
+                    dynOwe = std::min(2.0, dynOwe + 1.0);
                 }
             }
-            if (!showedReal) {
-                DynPick real;
-                real.real = true;
-                real.atEnd = true;
-                real.fi = dynCount - 1;
-                real.rawSlot = slot;
-                real.x = curF.ct;
-                real.t = 1.f;
-                if (real.fi >= 1 && heldAcquire && present(composeScene[slot]))
-                    noteShown(real, v);
-            }
+            DynPick real;
+            real.real = true;
+            real.atEnd = true;
+            real.fi = dynCount - 1;
+            real.rawSlot = slot;
+            real.x = curF.ct;
+            real.t = 1.f;
+            if (real.fi >= 1 && heldAcquire && present(composeScene[slot]))
+                noteShown(real, v);
             flushAnalysis();
             return done();
         }
