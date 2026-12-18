@@ -531,6 +531,21 @@ public class WinHandler {
                 strongMotor, weakMotor, strong, weak, durationMs)) {
             return;
         }
+    } else if (vibrator != null && vibrator.hasVibrator()) {
+        // Same module path as a pad. The shell one-shot below stays when no module handles it.
+        android.os.VibratorManager phoneManager = null;
+        int phoneId = -1;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            phoneManager = (android.os.VibratorManager) activity.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            if (phoneManager != null && phoneManager.getVibratorIds().length > 0) {
+                phoneId = phoneManager.getVibratorIds()[0];
+            }
+        }
+        if (ControllerImprovesBridge.playGameRumble(
+                activity, slot, phoneManager, phoneId, -1,
+                vibrator, null, strong, weak, durationMs)) {
+            return;
+        }
     }
 
     if (hasMultiMotor && vibratorManager != null
@@ -600,6 +615,15 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
     public int getMaxControllers() {
         return MAX_CONTROLLERS;
+    }
+
+    /** Slots that have a controller right now, lowest first. */
+    public int[] connectedSlots() {
+        ArrayList<Integer> slots = new ArrayList<>(usedSlots);
+        slots.sort(Comparator.naturalOrder());
+        int[] out = new int[slots.size()];
+        for (int i = 0; i < slots.size(); i++) out[i] = slots.get(i);
+        return out;
     }
 
     private void handleRequest(byte requestCode, final int port) {

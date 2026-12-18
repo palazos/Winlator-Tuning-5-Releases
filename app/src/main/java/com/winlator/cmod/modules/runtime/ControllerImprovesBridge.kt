@@ -11,6 +11,7 @@ import android.view.View
 import com.winlator.cmod.controllerimproves.api.ControllerImprovesContract
 import com.winlator.cmod.controllerimproves.api.ControllerImprovesPlugin
 import com.winlator.cmod.controllerimproves.api.ControllerSidebarHost
+import com.winlator.cmod.controllerimproves.api.VibrationWindowHost
 import com.winlator.cmod.modules.ModuleIds
 import com.winlator.cmod.modules.ModuleStore
 import com.winlator.cmod.winhandler.WinHandler
@@ -118,6 +119,22 @@ object ControllerImprovesBridge {
     fun timeoutEnabled(context: Context): Boolean? {
         val loaded = plugin(context) ?: return null
         return loaded.timeoutEnabled()
+    }
+
+    /**
+     * False keeps the shell dialog: no module, or a module from before this window.
+     */
+    @JvmStatic
+    fun openVibration(activity: Activity, host: VibrationWindowHost): Boolean {
+        val loaded = plugin(activity) ?: return false
+        return try {
+            loaded.openVibration(activity, host)
+            true
+        } catch (e: AbstractMethodError) {
+            false
+        } catch (e: NoSuchMethodError) {
+            false
+        }
     }
 
     @JvmStatic

@@ -341,6 +341,18 @@ static void start_run(Run &run, int value, uint64_t now) {
     run.phase_start = now;
 }
 
+static bool effect_level(const struct ff_effect *effect) {
+    if (effect->type == FF_RUMBLE)
+        return effect->u.rumble.strong_magnitude || effect->u.rumble.weak_magnitude;
+    if (effect->type == FF_PERIODIC)
+        return effect->u.periodic.magnitude || effect->u.periodic.offset;
+    if (effect->type == FF_CONSTANT)
+        return effect->u.constant.level != 0;
+    if (effect->type == FF_RAMP)
+        return effect->u.ramp.start_level || effect->u.ramp.end_level;
+    return false;
+}
+
 void ff_upload(int slot, struct ff_effect *effect) {
     std::lock_guard<std::mutex> lock(g_mu);
     if (effect->id < 0) {
@@ -349,9 +361,11 @@ void ff_upload(int slot, struct ff_effect *effect) {
     }
     Key key{slot, effect->id};
     auto it = g_runs.find(key);
+    bool level = effect_level(effect);
     if (it == g_runs.end()) {
         Run run;
         run.fx = *effect;
+        if (level) start_run(run, 1, now_ms());
         g_runs.emplace(key, run);
     } else {
         bool playing = it->second.playing;
@@ -363,6 +377,8 @@ void ff_upload(int slot, struct ff_effect *effect) {
         it->second.left = left;
         it->second.delaying = delaying;
         it->second.phase_start = phase;
+        if (!level) it->second.playing = false;
+        else if (!playing) start_run(it->second, 1, now_ms());
     }
     ensure_thread();
 }

@@ -12,6 +12,13 @@ fun interface ControllerOpacityListener {
     fun onOpacity(opacity: Float, isFinal: Boolean)
 }
 
+/** Slots that currently have a controller. The shell still owns enable and disable. */
+interface VibrationWindowHost {
+    fun connectedSlots(): IntArray
+    fun isVibrationEnabled(slot: Int): Boolean
+    fun setVibrationEnabled(slot: Int, enabled: Boolean)
+}
+
 /**
  * Host callbacks for the in-game controls card. The editor itself stays in the APK.
  */
@@ -83,6 +90,12 @@ interface ControllerImprovesPlugin {
     fun setTimeoutEnabled(enabled: Boolean)
 
     fun bindSidebar(activity: Activity, host: ControllerSidebarHost)
+
+    /**
+     * Replaces the shell's vibration list while this module is installed.
+     * A module from before this method throws, and the shell keeps its dialog.
+     */
+    fun openVibration(activity: Activity, host: VibrationWindowHost)
 }
 
 object ControllerImprovesContract {

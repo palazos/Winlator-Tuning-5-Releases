@@ -432,7 +432,7 @@ EXPORT int ioctl(int fd, int op, ...) {
         return 0;
     }
     else if (type == 0x45 && number == 0x80) {
-        /* Store only. Playback starts on EV_FF, which is what Linux does. */
+        /* XInput uploads the rumble and often never writes play. ff_upload starts it. */
         ff_upload(event_number, (struct ff_effect *)argp);
         return 0;
     }

@@ -6,14 +6,18 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.winlator.cmod.controllerimproves.ControllerSidebar
 import com.winlator.cmod.controllerimproves.GamepadRumble
+import com.winlator.cmod.controllerimproves.VibrationDialog
 import com.winlator.cmod.controllerimproves.api.ControllerImprovesPlugin
 import com.winlator.cmod.controllerimproves.api.ControllerSidebarHost
+import com.winlator.cmod.controllerimproves.api.VibrationWindowHost
 
 class ControllerImprovesPluginImpl : ControllerImprovesPlugin {
     private var haptics = false
     private var timeout = false
 
-    override fun attach(context: Context) {}
+    override fun attach(context: Context) {
+        GamepadRumble.loadStrength(context.applicationContext)
+    }
 
     override fun noteUnloaded() {
         haptics = false
@@ -59,5 +63,9 @@ class ControllerImprovesPluginImpl : ControllerImprovesPlugin {
 
     override fun bindSidebar(activity: Activity, host: ControllerSidebarHost) {
         ControllerSidebar.bind(activity, host, this)
+    }
+
+    override fun openVibration(activity: Activity, host: VibrationWindowHost) {
+        VibrationDialog.show(activity, host)
     }
 }

@@ -85,20 +85,8 @@ tasks.register("packageControllerImprovesModule", Zip) {
 
 tasks.register("cleanControllerImprovesModuleAsset", Delete) {
     delete file("src/main/assets/tuning-modules/controller-improves-module.zip")
+    delete new File(controllerOutDir, "debug-asset")
 }
 
-def controllerDebugAssets = new File(controllerOutDir, "debug-asset")
-
-tasks.register("stageControllerImprovesDebugAsset", Copy) {
-    dependsOn("packageControllerImprovesModule")
-    from(controllerOutDir)
-    include("controller-improves-module.zip")
-    into(new File(controllerDebugAssets, "tuning-modules"))
-}
-
-android.sourceSets.debug.assets.srcDir(controllerDebugAssets)
-tasks.matching { it.name == "mergeProductDebugAssets" || it.name == "mergeModulatedDebugAssets" }.configureEach {
-    dependsOn("stageControllerImprovesDebugAsset")
-}
-
-preBuild.dependsOn("packageControllerImprovesModule", "cleanControllerImprovesModuleAsset", "stageControllerImprovesDebugAsset")
+// The zip is published on its own. Debug and release APKs install it from the catalog.
+preBuild.dependsOn("packageControllerImprovesModule", "cleanControllerImprovesModuleAsset")

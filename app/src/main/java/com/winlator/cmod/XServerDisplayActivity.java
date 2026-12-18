@@ -97,6 +97,8 @@ import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
 import com.winlator.cmod.midi.MidiHandler;
 import com.winlator.cmod.midi.MidiManager;
+import com.winlator.cmod.vpn.api.VpnSidebarHandle;
+import com.winlator.cmod.modules.runtime.VpnBridge;
 import com.winlator.cmod.widget.FrameRating;
 import com.winlator.cmod.widget.SeekBar;
 import com.winlator.cmod.widget.WinlatorHUD;
@@ -110,6 +112,7 @@ import com.winlator.cmod.gyro.api.GyroSessionHost;
 import com.winlator.cmod.controllerimproves.api.ControllerOpacityListener;
 import com.winlator.cmod.controllerimproves.api.ControllerProfileInfo;
 import com.winlator.cmod.controllerimproves.api.ControllerSidebarHost;
+import com.winlator.cmod.controllerimproves.api.VibrationWindowHost;
 import com.winlator.cmod.touchsim.api.TouchSimPersistence;
 import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.widget.XServerRendererView;
@@ -197,6 +200,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private OnExtractFileListener onExtractFileListener;
     private WinHandler winHandler;
     private TaskManagerSidebar taskManagerSidebar;
+    private VpnSidebarHandle roomsSidebar;
     private com.winlator.cmod.ui.ModernSidebarController modernSidebar;
     private WineRequestHandler wineRequestHandler;
     private float globalCursorSpeed = 1.0f;
@@ -395,6 +399,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(View drawerView) {
+                refreshRoomsSidebarItem();
                 if (modernSidebar != null) modernSidebar.onOpened(isPaused);
                 else openSidebarPanel(activeSidebarItemId, activeSidebarPanelId);
             }
@@ -1132,7 +1137,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             moveTaskToBack(true);
             finish();
         } else {
-            AppUtils.restartApplication(getApplicationContext(), 0, true);
+            AppUtils.restartApplication(getApplicationContext(), 0, !VpnBridge.keepsProcessAlive());
         }
     }
 
@@ -1147,6 +1152,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             winlatorLogcatLogger = null;
         }
         if (taskManagerSidebar != null) taskManagerSidebar.stop();
+        if (roomsSidebar != null) roomsSidebar.stop();
         SessionWifi.release();
         if (ownsPrefixLease && environment == null && container != null) {
             com.winlator.cmod.core.ContainerSessionGate.stop(container.id);
@@ -1179,6 +1185,25 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private boolean ownsPrefixLease;
+
+    private VibrationWindowHost vibrationWindowHost() {
+        return new VibrationWindowHost() {
+            @Override
+            public int[] connectedSlots() {
+                return winHandler == null ? new int[0] : winHandler.connectedSlots();
+            }
+
+            @Override
+            public boolean isVibrationEnabled(int slot) {
+                return winHandler != null && winHandler.isVibrationEnabledForSlot(slot);
+            }
+
+            @Override
+            public void setVibrationEnabled(int slot, boolean enabled) {
+                if (winHandler != null) winHandler.setVibrationEnabledForSlot(slot, enabled);
+            }
+        };
+    }
 
     private void showVibrationDialog() {
         if (winHandler == null)
@@ -1828,7 +1853,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         View btSubVibration = findViewById(R.id.BTSubVibration);
         if (btSubVibration != null) {
             btSubVibration.setOnClickListener(v -> {
-                showVibrationDialog();
+                if (!ControllerImprovesBridge.openVibration(this, vibrationWindowHost())) {
+                    showVibrationDialog();
+                }
                 drawerLayout.closeDrawers();
             });
         }
@@ -1938,6 +1965,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     taskManagerSidebar.start();
                 }
             });
+        }
+
+        View btItemRooms = findViewById(R.id.BTItemRooms);
+        if (btItemRooms != null) {
+            btItemRooms.setOnClickListener(v -> openSidebarPanel(R.id.BTItemRooms, R.id.LLSubRooms));
         }
 
         if (btItemLogs != null) {
@@ -2065,7 +2097,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         R.id.LLSubFPS,
         R.id.LLSubGraphics,
         R.id.LLSubScreen,
-        R.id.LLSubTaskManager
+        R.id.LLSubTaskManager,
+        R.id.LLSubRooms
     };
 
     private final int[] sidebarItemIds = {
@@ -2074,11 +2107,32 @@ public class XServerDisplayActivity extends AppCompatActivity {
         R.id.BTItemFPS,
         R.id.BTItemGraphics,
         R.id.BTItemScreen,
-        R.id.BTItemTaskManager
+        R.id.BTItemTaskManager,
+        R.id.BTItemRooms
     };
+
+    // The room button only exists while a room is active; fall back to the default panel if it ended.
+    private void refreshRoomsSidebarItem() {
+        View item = findViewById(R.id.BTItemRooms);
+        if (item == null) return;
+        boolean show = VpnBridge.hasActiveRoom();
+        item.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show && activeSidebarItemId == R.id.BTItemRooms) {
+            activeSidebarItemId = R.id.BTItemFPS;
+            activeSidebarPanelId = R.id.LLSubFPS;
+        }
+    }
+
+    private void startRoomsSidebar() {
+        View panel = findViewById(R.id.LLSubRooms);
+        if (panel == null) return;
+        if (roomsSidebar == null) roomsSidebar = VpnBridge.createSidebar(this, panel);
+        if (roomsSidebar != null) roomsSidebar.start();
+    }
 
     private void hideAllSidebarPanels() {
         if (taskManagerSidebar != null) taskManagerSidebar.stop();
+        if (roomsSidebar != null) roomsSidebar.stop();
         for (int panelId : sidebarPanelIds) {
             View panel = findViewById(panelId);
             if (panel != null) panel.setVisibility(View.GONE);
@@ -2124,6 +2178,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 sub.animate().alpha(1.0f).translationX(0.0f).setDuration(130).start();
             }
         }
+        if (subId == R.id.LLSubRooms) startRoomsSidebar();
         // This updates hidden old rail buttons; Compose owns its own rail.
         if (modernSidebar == null) setSidebarActiveItem(parentId);
         if (parentId != R.id.BTItemMouse && parentId != R.id.BTItemPause) {
